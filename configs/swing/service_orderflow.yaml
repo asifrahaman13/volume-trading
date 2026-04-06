@@ -1,0 +1,145 @@
+# =============================================================================
+# SWING PROFILE - Orderflow Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Orderflow Service monitors orderflow patterns for symbols at key Volume
+# Profile levels. For swing trading, it uses REST API polling with longer
+# intervals to minimize API usage while still capturing significant moves.
+#
+# WORKFLOW:
+# 1. Reads symbols at key VP levels from Redis (published by Watchlist Service)
+# 2. Polls Binance REST API for aggTrade/kline data at intervals
+# 3. Aggregates trades into footprint candles
+# 4. Detects orderflow patterns (Delta Exhaustion, Absorption, etc.)
+# 5. Publishes trade signals to Redis for Execution Service
+#
+# =============================================================================
+
+redis:
+  # How often to check for new symbols from Watchlist Service (seconds)
+  execution_interval_seconds: 120
+
+strategy:
+  strategy_execution:
+    enabled: true
+    
+    # =========================================================================
+    # ORDERFLOW CONFIGURATION
+    # =========================================================================
+    orderflow:
+      enabled: true
+      
+      # Data source: "rest" for polling (intraday/swing), "websocket" for real-time (scalping)
+      data_source: "rest"
+      
+      # Confirmation mode: "any" - any signal + price confirmation triggers
+      confirmation_mode: "any"
+      
+      # Number of candles to analyze for patterns
+      lookback_candles: 40
+      
+      # Minimum combined score: 1 signal is enough IF price confirms
+      min_combined_score: 1.0
+      
+      # -----------------------------------------------------------------------
+      # REST API CONFIGURATION (for swing)
+      # -----------------------------------------------------------------------
+      rest:
+        enabled: true
+        poll_interval_seconds: 120   # Poll every 2 minutes
+        candle_timeframe: "15m"      # 15-minute candles for swing
+        candle_limit: 60             # Fetch last 60 candles
+        signal_ttl_seconds: 900      # 15 minutes
+        rate_limit_per_sec: 3        # Max 3 requests per second (conservative)
+      
+      # -----------------------------------------------------------------------
+      # PATTERN DETECTION ALGORITHMS (relaxed for swing)
+      # -----------------------------------------------------------------------
+      
+      # Delta Exhaustion: Detects when buying/selling pressure is exhausted
+      delta_exhaustion:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 15
+        min_delta_threshold_pct: 55.0    # Relaxed: 55% delta threshold
+        price_stall_atr_mult: 0.35       # Relaxed: wider stall threshold
+        body_ratio_max: 0.45             # Relaxed: larger body ratio allowed
+        weight: 1.0
+      
+      # Absorption: Detects when large orders absorb opposing flow
+      absorption:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 12
+        min_volume_mult: 1.3             # Relaxed: 1.3x average volume
+        absorption_zone_ticks: 4
+        min_absorption_ratio: 0.25       # Relaxed: 25% absorption
+        opposite_close_required: true
+        weight: 1.5
+      
+      # Imbalance Flip: Detects when buy/sell imbalance reverses
+      imbalance_flip:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 15
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        min_imbalances_trend: 3          # Relaxed: 3 imbalances in trend
+        min_flip_imbalances: 2           # Relaxed: 2 flip imbalances
+        stacked_imbalance_levels: 3
+        weight: 1.2
+      
+      # Volume Spike No Progress: High volume but price doesn't move
+      volume_spike_no_progress:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 25
+        volume_spike_mult: 1.8           # Relaxed: 1.8x average
+        max_body_atr_ratio: 0.35         # Relaxed: body < 35% ATR
+        max_range_atr_ratio: 0.55        # Relaxed: range < 55% ATR
+        weight: 1.3
+      
+      # Stacked Imbalance Failure: Multiple imbalances that fail to continue
+      stacked_imbalance_failure:
+        enabled: true
+        aggressive_entry: true
+        min_stacked_levels: 3            # Relaxed: 3 consecutive levels
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        failure_candles: 4
+        failure_atr_mult: 0.6            # Relaxed: wider failure threshold
+        weight: 1.5
+      
+      # Zone Imbalance: Imbalance at key price zones
+      zone_imbalance:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 4
+        imbalance_ratio: 2.5             # Relaxed: 2.5:1 ratio
+        min_imbalances: 2                # Relaxed: 2 imbalances
+        require_delta_confirmation: false
+        weight: 2.0
+
+# =============================================================================
+# MARKET CONFIGURATION
+# =============================================================================
+market:
+  symbols: []  # Symbols are dynamically loaded from Watchlist Service
+
+# =============================================================================
+# EXCHANGE CONFIGURATION
+# =============================================================================
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false
+
+# =============================================================================
+# LOGGING CONFIGURATION
+# =============================================================================
+logging:
+  level: "info"
+  max_bytes: 10485760
+  backup_count: 5
+  loki_enabled: false

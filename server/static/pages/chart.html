@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Charts - Quant Trading</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/css/common.css">
+    <link rel="stylesheet" href="/static/css/chart.css">
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Quant Trading
+        </a>
+        <nav class="header-nav">
+            <a href="/account">Account</a>
+            <a href="/liquidation">Volume Profile</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <div id="exchange-selector-container" class="exchange-selector-container"></div>
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Connected</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="chart-page">
+                <div class="chart-toolbar">
+                    <div class="toolbar-section">
+                        <select id="symbol" class="form-control symbol-select">
+                            <option value="BTCUSDT">Loading...</option>
+                        </select>
+                        <select id="timeframe" class="form-control timeframe-select">
+                            <option value="1m">1m</option>
+                            <option value="5m">5m</option>
+                            <option value="15m" selected>15m</option>
+                            <option value="1h">1H</option>
+                            <option value="4h">4H</option>
+                            <option value="1d">1D</option>
+                        </select>
+                    </div>
+
+                    <div class="toolbar-divider"></div>
+
+                    <div class="toolbar-section">
+                        <div class="toggle-group">
+                            <button class="toggle-btn" id="toggle-volumeprofile" onclick="toggleOverlay('volumeprofile')">
+                                <span class="indicator" style="background: #8b5cf6;"></span>
+                                Volume Profile
+                            </button>
+                            <button class="toggle-btn" id="toggle-cvd" onclick="toggleOverlay('cvd')">
+                                <span class="indicator" style="background: #f59e0b;"></span>
+                                CVD
+                            </button>
+                            <button class="toggle-btn" id="toggle-sessions" onclick="toggleOverlay('sessions')">
+                                <span class="indicator" style="background: #60a5fa;"></span>
+                                Sessions
+                            </button>
+                            <button class="toggle-btn" id="toggle-footprint" onclick="toggleOverlay('footprint')">
+                                <span class="indicator" style="background: #a855f7;"></span>
+                                Footprint
+                            </button>
+                            <button class="toggle-btn active" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
+                                <span class="indicator blue"></span>
+                                Watchlist
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chart-wrapper">
+                    <div id="chart"></div>
+                    
+                    <div class="chart-overlay" id="loading">
+                        <div class="spinner"></div>
+                        <div>Loading chart data...</div>
+                    </div>
+
+                    <div class="chart-info-panel" id="chart-info-panel" style="display: none;">
+                        <div class="info-panel-title">
+                            <span id="info-symbol">--</span>
+                            <span class="info-badge" id="info-algorithm" style="display: none;">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">VP Level</span>
+                            <span class="info-panel-value" id="info-vp-level">--</span>
+                        </div>
+                        <div class="info-panel-row">
+                            <span class="info-panel-label">Price Context</span>
+                            <span class="info-panel-value" id="info-price-context">--</span>
+                        </div>
+                    </div>
+
+                    <div class="chart-legend" id="chart-legend">
+                        <div class="legend-item" id="legend-session-asia" style="display: none;">
+                            <div class="legend-color" style="background: rgba(147, 197, 253, 0.3); border: 1px solid #93c5fd; width: 12px; height: 10px;"></div>
+                            <span>Asia (5:30-11:30 IST)</span>
+                        </div>
+                        <div class="legend-item" id="legend-session-london" style="display: none;">
+                            <div class="legend-color" style="background: rgba(253, 224, 71, 0.3); border: 1px solid #fde047; width: 12px; height: 10px;"></div>
+                            <span>London (11:30-14:30 IST)</span>
+                        </div>
+                        <div class="legend-item" id="legend-session-newyork" style="display: none;">
+                            <div class="legend-color" style="background: rgba(134, 239, 172, 0.3); border: 1px solid #86efac; width: 12px; height: 10px;"></div>
+                            <span>New York (17:30-20:30 IST)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-poc" style="display: none;">
+                            <div class="legend-color" style="background: #facc15; width: 12px; height: 3px;"></div>
+                            <span>POC (Point of Control)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-va" style="display: none;">
+                            <div class="legend-color" style="background: rgba(139, 92, 246, 0.6); width: 12px; height: 8px;"></div>
+                            <span>Value Area (70%)</span>
+                        </div>
+                        <div class="legend-item" id="legend-vp-outside" style="display: none;">
+                            <div class="legend-color" style="background: rgba(100, 116, 139, 0.4); width: 12px; height: 8px;"></div>
+                            <span>Outside Value Area</span>
+                        </div>
+                        <div class="legend-item" id="legend-ob-bullish" style="display: none;">
+                            <div class="legend-color" style="background: rgba(34, 197, 94, 0.4); border: 2px solid #22c55e; width: 12px; height: 10px;"></div>
+                            <span>Bullish OB Zone</span>
+                        </div>
+                        <div class="legend-item" id="legend-ob-bearish" style="display: none;">
+                            <div class="legend-color" style="background: rgba(239, 68, 68, 0.4); border: 2px solid #ef4444; width: 12px; height: 10px;"></div>
+                            <span>Bearish OB Zone</span>
+                        </div>
+                        <div class="legend-item" id="legend-cvd" style="display: none;">
+                            <div class="legend-color" style="background: #f59e0b; width: 12px; height: 3px;"></div>
+                            <span>CVD (Cumulative Volume Delta)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chart-status">
+                    <div id="status-message">Ready</div>
+                    <div class="price-info" id="price-info"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="/static/js/exchange.js"></script>
+    <script src="/static/js/chart.js"></script>
+</body>
+</html>

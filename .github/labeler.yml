@@ -1,0 +1,46 @@
+# PR Labeler Configuration (Go repo)
+
+# Branch-based labels
+'branch:feature':
+  - head-branch: ['^feature/', '^feat/']
+
+'branch:bugfix':
+  - head-branch: ['^fix/', '^bug/', '^hotfix/']
+
+'branch:documentation':
+  - head-branch: ['^docs/', '^documentation/']
+
+'branch:refactor':
+  - head-branch: ['^refactor/', '^refactoring/']
+
+# File-based labels
+'backend':
+  - changed-files:
+    - any-glob-to-any-file:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**/*'
+      - 'internal/**/*'
+
+'docker':
+  - changed-files:
+    - any-glob-to-any-file:
+      - '**/Dockerfile*'
+      - 'docker/**/*'
+      - 'compose.yml'
+      - 'compose.yaml'
+      - 'docker-compose*.yml'
+      - 'docker-compose*.yaml'
+      - '.dockerignore'
+
+'ci-cd':
+  - changed-files:
+    - any-glob-to-any-file:
+      - '.github/**/*'
+
+'documentation':
+  - changed-files:
+    - any-glob-to-any-file:
+      - '**/*.md'
+      - 'docs/**/*'

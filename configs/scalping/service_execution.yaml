@@ -1,0 +1,274 @@
+# =============================================================================
+# SCALPING PROFILE - Execution Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Execution Service monitors watchlist entries from Redis and executes
+# trades when conditions are met. It performs a secondary CHOCH analysis on
+# a Lower Time Frame (LTF) to confirm the entry before placing orders.
+#
+# WORKFLOW:
+# 1. Reads watchlist entries published by the Watchlist Service
+# 2. Fetches LTF candles for the symbol
+# 3. Detects LTF CHOCH within the watchlist's POI zone
+# 4. If LTF CHOCH confirms, validates risk parameters
+# 5. Places market/limit order with calculated SL and TP
+#
+# SCALPING TRADING PROFILE:
+# - Uses 5m LTF for entry confirmation (balance speed with reliability)
+# - Position size dynamically calculated based on 1% max risk per trade
+# - Lower risk-reward targets (3:1) for quick profits
+# - 2-minute cooldown for rapid re-entry
+# =============================================================================
+
+redis:
+  # -------------------------------------------------------------------------
+  # WATCHER INTERVAL
+  # -------------------------------------------------------------------------
+  # How often (in seconds) the execution service checks for new watchlist entries.
+  # This is the polling interval for Redis watchlist data.
+  #
+  # Lower values = faster reaction to new setups
+  # Higher values = less Redis queries but slower execution
+  #
+  # Scalping: 15s - very frequent for quick entries
+  # Intraday: 30s - check every 30 seconds
+  # Swing: 60s - check every minute (setups don't expire quickly)
+  watcher_interval_seconds: 60
+
+strategy:
+  watcher:
+    # -------------------------------------------------------------------------
+    # SERVICE TOGGLES
+    # -------------------------------------------------------------------------
+    
+    # ENABLED
+    # Master switch for the watcher service.
+    # If false, the service runs but doesn't process any symbols.
+    enabled: true
+    
+    # EXECUTION_ENABLED
+    # If true, actually places trades when conditions are met.
+    # If false, runs analysis but doesn't execute (dry run mode).
+    # Useful for testing without risking capital.
+    execution_enabled: true
+    
+    # MAX_WORKERS
+    # Number of parallel workers for processing watchlist entries.
+    # Each worker can process one symbol at a time.
+    max_workers: 400
+    
+    # =========================================================================
+    # LTF (Lower Time Frame) CHOCH DETECTION
+    # =========================================================================
+    # After the Watchlist Service identifies a setup on HTF, the Execution
+    # Service confirms it with a CHOCH on a lower timeframe for precise entry.
+    #
+    # This provides:
+    # - Better entry timing (enter on LTF confirmation, not HTF signal)
+    # - Tighter stop losses (based on LTF structure)
+    # - Reduced risk (wait for LTF to align with HTF)
+    # -------------------------------------------------------------------------
+    
+    # LTF_TIMEFRAME
+    # The lower timeframe used for entry confirmation.
+    # For scalping, we use 5m to balance speed with reliability.
+    #
+    # Scalping: "5m" - 5-minute candles (not 1m to reduce noise)
+    # Intraday: "5m" - 5-minute candles for entry timing
+    # Swing: "5m" - faster confirmation than 15m watchlist
+    ltf_timeframe: "1m"
+    
+    # LTF_CANDLES
+    # Number of LTF candles to fetch for CHOCH analysis.
+    # More candles = more history but slower API calls.
+    #
+    # Should be enough to capture the structure from the watchlist POI zone.
+    # 100 candles at 5m = 500 minutes = ~8 hours of data
+    ltf_candles: 100
+    
+    # =========================================================================
+    # CHOCH DETECTION SETTINGS
+    # =========================================================================
+    
+    # CHOCH_SWING_LOOKBACK
+    # Number of candles on each side to confirm a swing point on LTF.
+    # Lower values = more sensitive (catches smaller swings)
+    # Higher values = stricter (only significant swings)
+    #
+    # For LTF, use smaller values than HTF since moves are smaller.
+    # 3 = requires 3 candles on each side to confirm swing
+    choch_swing_lookback: 3
+    
+    # CHOCH_INTERNAL_RETRACEMENT_PCT
+    # Minimum retracement percentage required for an internal level to be valid for CHOCH.
+    # 0.5 = 50% retracement required (default)
+    choch_internal_retracement_pct: 0.5
+    
+    # CHOCH_MAX_AGE_CANDLES
+    # Maximum age (in LTF candles) for the CHOCH to be valid.
+    # CHOCHs older than this are rejected.
+    #
+    # Keep this small - we want to enter immediately after CHOCH confirmation.
+    # 5 candles at 1m = 5 minutes max delay
+    choch_max_age_candles: 5 
+    
+    # =========================================================================
+    # CVD CONFIRMATION
+    # =========================================================================
+    # Cumulative Volume Delta confirmation ensures momentum is building
+    # in the trade direction before entry.
+    
+    # CVD_CONFIRMATION_ENABLED
+    # If true, checks CVD slope before executing trades.
+    # Trade is only executed if CVD slope confirms direction:
+    # - BUY: CVD must be increasing (slope > 0)
+    # - SELL: CVD must be decreasing (slope < 0)
+    cvd_confirmation_enabled: true
+    
+    # CVD_LOOKBACK_CANDLES
+    # Number of candles to calculate CVD slope.
+    # slope = (CVD[current] - CVD[current - lookback]) / lookback
+    cvd_lookback_candles: 5
+    
+    # CVD_TIMEFRAME
+    # Timeframe for CVD calculation.
+    # Use lower timeframe to catch momentum shift quickly before entry.
+    cvd_timeframe: "1m"
+    
+    # =========================================================================
+    # ORDER SETTINGS
+    # =========================================================================
+    
+    # ORDER_TYPE
+    # Type of order to place when executing.
+    # "market" = immediate execution at current price
+    # "limit" = place limit order at calculated entry price
+    #
+    # Market orders ensure execution but may have slippage.
+    # Limit orders get exact price but may not fill.
+    # For scalping, market orders are preferred for speed.
+    order_type: "market"
+    
+    # =========================================================================
+    # TRADE COOLDOWN
+    # =========================================================================
+    # Prevents overtrading by enforcing a minimum time between trades
+    # on the same symbol.
+    
+    # TRADE_COOLDOWN_ENABLED
+    # If true, enforces cooldown period between trades.
+    trade_cooldown_enabled: true
+    
+    # TRADE_COOLDOWN_MINUTES
+    # Minimum minutes between trades on the same symbol.
+    #
+    # Scalping: 2 minutes - allow rapid re-entry
+    # Intraday: 5 minutes - moderate cooldown
+    # Swing: 15 minutes - allow time for setup to develop
+    trade_cooldown_minutes: 2
+    
+    # =========================================================================
+    # STOP LOSS & TAKE PROFIT
+    # =========================================================================
+    
+    # SL_PERCENT
+    # Stop loss distance as percentage of entry price.
+    # 0.25 = 0.25% stop loss distance (tight for scalping)
+    sl_percent: 0.25
+    
+    # TP_PERCENT
+    # Take profit distance as percentage of entry price.
+    # 0.55 = 0.55% take profit distance (quick profits)
+    tp_percent: 0.55
+    
+    # SL_BUFFER_PERCENT
+    # Buffer added beyond the calculated stop loss level.
+    # Prevents stop hunting by giving some breathing room.
+    #
+    # 0.001 = 0.1% buffer
+    sl_buffer_percent: 0.001
+    
+    # USE_WATCHLIST_TP
+    # If true, uses the take profit level from the watchlist entry (liquidity targets).
+    # Trades without liquidity targets will be skipped.
+    use_watchlist_tp: true
+
+# =============================================================================
+# RISK MANAGEMENT
+# =============================================================================
+# Professional risk management using position sizing based on account equity.
+# Position size is calculated to risk exactly max_risk_per_trade_pct per trade.
+
+risk_management:
+  # LEVERAGE
+  # Trading leverage multiplier.
+  # 1 = no leverage (spot-like)
+  # Higher values = more risk and reward
+  #
+  # WARNING: Higher leverage amplifies both gains AND losses.
+  # Scalping typically uses low leverage due to tight stops.
+  leverage: 1
+  
+  # MAX_RISK_PER_TRADE_PCT
+  # Maximum risk per trade as percentage of total account equity.
+  # This is the cornerstone of professional risk management.
+  #
+  # Example with 1% max risk and $10,000 account:
+  # - Max risk amount = $100 per trade
+  # - If SL distance is 0.5%, position size = $100 / 0.5% = $20,000
+  # - If SL distance is 0.3%, position size = $100 / 0.3% = $33,333
+  #
+  # The position size automatically adjusts to maintain consistent risk.
+  # Wider stops = smaller position, tighter stops = larger position.
+  max_risk_per_trade_pct: 1.0
+  
+  # MAX_POSITION_PCT
+  # Maximum position size as percentage of account equity.
+  # Caps position size to prevent "Insufficient funds" errors.
+  #
+  # 0.95 = 95% of equity max (leaves 5% for fees/margin)
+  # 0.80 = 80% of equity max (more conservative)
+  max_position_pct: 0.95
+  
+  # MIN_RISK_REWARD_RATIO
+  # Minimum acceptable risk-reward ratio for a trade.
+  # Trades with lower R:R are rejected.
+  #
+  # 2.0 = only take trades where potential reward is 2× the risk
+  # Lower threshold for scalping to capture more opportunities
+  min_risk_reward_ratio: 2.0
+  
+  # MIN_SL_DISTANCE_PCT
+  # Minimum stop loss distance as percentage of entry price.
+  # Trades with tighter SL are rejected.
+  #
+  # Prevents stops that are too tight (likely to get hit by noise).
+  # 0.02 = 0.02% minimum (very tight, essentially no minimum)
+  min_sl_distance_pct: 0.02
+  
+  # MAX_TP_DISTANCE_PCT
+  # Maximum take profit distance as percentage of entry price.
+  # Caps the TP to prevent unrealistic targets.
+  #
+  # Scalping: 3% - small targets for quick profits
+  # Intraday: 8% - reasonable targets for day trades
+  # Swing: 15% - allow large targets for swing trades
+  max_tp_distance_pct: 3.0
+  
+  # TRADING_FEE_PERCENT
+  # Expected trading fee percentage (maker + taker combined).
+  # Used in profit calculations to account for fees.
+  #
+  # 0.12 = 0.12% total fees (typical for futures)
+  # Important for scalping where fees can eat into small profits
+  trading_fee_percent: 0.12
+
+# =============================================================================
+# API RATE LIMITING
+# =============================================================================
+# Controls the rate of API calls to the exchange.
+api_rate_limiting:
+  enabled: false
+  requests_per_second: 100
+  burst_capacity: 50

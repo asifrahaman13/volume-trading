@@ -1,0 +1,138 @@
+# Docker Compose - Production
+# ===========================
+#
+# Optimized production builds with minimal images.
+# Uses cloud Redis (configured via environment variables).
+#
+# Usage:
+#   docker compose -f compose.yml up -d
+#   docker compose -f compose.yml logs -f
+#   docker compose -f compose.yml down
+
+services:
+  # ============================================================================
+  # Trading Services (No local infrastructure - uses cloud Redis)
+  # ============================================================================
+
+  volumeprofile:
+    build:
+      context: .
+      dockerfile: cmd/service_volumeprofile/Dockerfile
+      target: production
+    container_name: scalping-volumeprofile
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  watchlist:
+    build:
+      context: .
+      dockerfile: cmd/service_watchlist/Dockerfile
+      target: production
+    container_name: scalping-watchlist
+    depends_on:
+      volumeprofile:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  execution:
+    build:
+      context: .
+      dockerfile: cmd/service_execution/Dockerfile
+      target: production
+    container_name: scalping-execution
+    depends_on:
+      watchlist:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  order_manager:
+    build:
+      context: .
+      dockerfile: cmd/service_order_manager/Dockerfile
+      target: production
+    container_name: scalping-order-manager
+    depends_on:
+      execution:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
+      - OTEL_EXPORTER_OTLP_AUTH=${OTEL_EXPORTER_OTLP_AUTH}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: production
+    container_name: scalping-server
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - COINDCX_API_KEY=${COINDCX_API_KEY}
+      - COINDCX_API_SECRET=${COINDCX_API_SECRET}
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_USERNAME=${REDIS_USERNAME}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./logs:/app/logs
+    restart: unless-stopped

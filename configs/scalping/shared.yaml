@@ -1,0 +1,693 @@
+# =============================================================================
+# SCALPING PROFILE - Shared Configuration
+# =============================================================================
+#
+# PURPOSE:
+# This file contains configuration shared across ALL services in the scalping
+# trading profile. Service-specific configs are deep-merged with this file,
+# where service-specific values override shared values.
+#
+# MERGE ORDER:
+# configs/scalping/shared.yaml + configs/scalping/service_*.yaml
+#
+# WHAT BELONGS HERE:
+# - Redis connection settings (all services use Redis)
+# - HTTP client settings (all services make API calls)
+# - Exchange configuration (all services interact with exchanges)
+# - Logging settings (all services log)
+# - Market symbols (all services process the same symbols)
+# =============================================================================
+
+redis:
+  # =========================================================================
+  # REDIS CONNECTION SETTINGS
+  # =========================================================================
+  # Redis is used for inter-service communication:
+  # - Direction Service → publishes market direction
+  # - Liquidation Service → publishes liquidation zones
+  # - Watchlist Service → publishes trade setups
+  # - Execution Service → reads setups, publishes trade state
+  # - Order Manager → reads/writes position state
+  #
+  # All services share the same Redis instance for coordination.
+  # -------------------------------------------------------------------------
+  
+  # HOST / PORT
+  # Redis server connection details.
+  # Use environment variables for flexibility across environments.
+  #
+  # Local development: REDIS_HOST=localhost, REDIS_PORT=6379
+  # Production: Set to your Redis Cloud or managed Redis endpoint
+  host: "${REDIS_HOST}"
+  port: "${REDIS_PORT}"
+  
+  # DB
+  # Redis database number (0-15).
+  # Use different DBs to isolate environments (dev=0, staging=1, prod=2).
+  db: 0
+  
+  # USERNAME / PASSWORD
+  # Authentication credentials for Redis.
+  # Leave empty for local Redis without auth.
+  # Required for Redis Cloud and most managed Redis services.
+  username: "${REDIS_USERNAME}"
+  password: "${REDIS_PASSWORD}"
+  
+  # KEY_PREFIX
+  # Prefix added to all Redis keys written by Go services.
+  # Helps identify and isolate keys from other applications.
+  #
+  # Example: "quant_go" → keys like "quant_go:direction:BTCUSDT"
+  key_prefix: "quant_go"
+  
+  # TLS
+  # Enable TLS/SSL for Redis connection.
+  # Required by some cloud Redis providers (Redis Cloud, AWS ElastiCache).
+  # Set to true only if your Redis server requires TLS.
+  tls: false
+
+# =============================================================================
+# HTTP CLIENT CONFIGURATION
+# =============================================================================
+# Connection pool settings for exchange API calls.
+# These settings affect all HTTP requests to exchanges.
+#
+# Tuning these can improve performance when processing many symbols.
+http:
+  # MAX_IDLE_CONNS
+  # Total maximum idle connections across all hosts.
+  # Higher values = more connections ready for reuse.
+  max_idle_conns: 500
+  
+  # MAX_IDLE_CONNS_PER_HOST
+  # Maximum idle connections per exchange host.
+  # Should be high enough to handle parallel requests to one exchange.
+  max_idle_conns_per_host: 400
+  
+  # MAX_CONNS_PER_HOST
+  # Maximum total connections per exchange host.
+  # 0 = unlimited (let the system manage).
+  max_conns_per_host: 500
+  
+  # IDLE_CONN_TIMEOUT_SECS
+  # Close idle connections after this many seconds.
+  # Prevents stale connections from accumulating.
+  idle_conn_timeout_secs: 90
+  
+  # REQUEST_TIMEOUT_SECS
+  # Maximum time to wait for a single HTTP request.
+  # Prevents hanging on slow/unresponsive APIs.
+  request_timeout_secs: 90
+
+# =============================================================================
+# BINANCE API CONFIGURATION
+# =============================================================================
+# Binance-specific rate limiting and connection settings.
+# Binance Futures API limits: 2400 weight/min, 10 requests/sec for most endpoints.
+binance:
+  # RATE_LIMIT_PER_SEC
+  # Maximum requests per second to Binance API.
+  # Binance allows 10 req/s, use 7 for safety margin.
+  rate_limit_per_sec: 7
+  
+  # MAX_CONCURRENT_REQS
+  # Maximum concurrent requests to Binance.
+  # Higher = faster but more risk of rate limiting.
+  max_concurrent_reqs: 5
+  
+  # REQUEST_TIMEOUT_SECS
+  # Timeout for individual Binance API requests.
+  request_timeout_secs: 10
+  
+  # MAX_IDLE_CONNS_PER_HOST
+  # Connection pool size for Binance.
+  max_idle_conns_per_host: 20
+
+# =============================================================================
+# MULTI-EXCHANGE CONFIGURATION
+# =============================================================================
+# Configure multiple exchanges to run in parallel.
+# Each exchange runs its own instance of all services with isolated Redis keys.
+#
+# API CREDENTIALS:
+# Set via environment variables: {EXCHANGE}_API_KEY and {EXCHANGE}_API_SECRET
+# Example: COINDCX_API_KEY, COINDCX_API_SECRET
+exchanges:
+  exchanges:
+    # -------------------------------------------------------------------------
+    # COINDCX EXCHANGE
+    # -------------------------------------------------------------------------
+    - name: coindcx
+      # ENABLED
+      # Set to true to enable trading on this exchange.
+      enabled: true
+      
+      # BASE_URL
+      # API endpoint for the exchange.
+      base_url: "https://api.coindcx.com"
+      
+      # USE_FUTURES
+      # If true, uses futures/perpetual contracts.
+      # If false, uses spot trading.
+      use_futures: true
+      
+      # SYMBOLS
+      # Exchange-specific symbol list.
+      # Empty = use global market.symbols below.
+      # Specify here to trade different symbols on different exchanges.
+      symbols: []
+    
+    # -------------------------------------------------------------------------
+    # BINANCE EXCHANGE (Example - Uncomment to enable)
+    # -------------------------------------------------------------------------
+    # - name: binance
+    #   enabled: true
+    #   base_url: "https://fapi.binance.com"
+    #   use_futures: true
+    #   symbols: []
+    
+    # -------------------------------------------------------------------------
+    # BYBIT EXCHANGE (Example - Uncomment to enable)
+    # -------------------------------------------------------------------------
+    # - name: bybit
+    #   enabled: true
+    #   base_url: "https://api.bybit.com"
+    #   use_futures: true
+    #   symbols: []
+
+# =============================================================================
+# LOGGING CONFIGURATION
+# =============================================================================
+# Controls how services log information.
+logging:
+  # LEVEL
+  # Minimum log level to output.
+  # DEBUG = most verbose (all messages)
+  # INFO = normal operation messages
+  # WARN = warnings and errors only
+  # ERROR = errors only
+  level: "DEBUG"
+  
+  # FILE
+  # Path to log file.
+  # Logs are written here in addition to stdout.
+  file: "logs/bot.log"
+  
+  # MAX_BYTES
+  # Maximum log file size before rotation.
+  # 104857600 = 100 MB
+  max_bytes: 104857600
+  
+  # BACKUP_COUNT
+  # Number of rotated log files to keep.
+  # 5 = keep bot.log.1 through bot.log.5
+  backup_count: 5
+  
+  # -------------------------------------------------------------------------
+  # OPENTELEMETRY / LOKI INTEGRATION
+  # -------------------------------------------------------------------------
+  # Send logs to Grafana Loki for centralized logging.
+  # Useful for monitoring multiple instances.
+  
+  # LOKI_ENABLED
+  # If true, sends logs to Loki endpoint.
+  loki_enabled: true
+  
+  # LOKI_ENDPOINT
+  # OpenTelemetry/Loki endpoint URL.
+  # Set via environment variable for security.
+  loki_endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+  
+  # LOKI_AUTH_HEADER
+  # Authentication header for Loki.
+  # Usually "Basic <base64-encoded-credentials>"
+  loki_auth_header: "${OTEL_EXPORTER_OTLP_AUTH}"
+  
+  # LOKI_BATCH_SIZE
+  # Number of log entries to batch before sending.
+  # Higher values = fewer network calls but more memory.
+  loki_batch_size: 5000
+  
+  # LOKI_FLUSH_PERIOD_SECONDS
+  # Maximum time to wait before flushing logs.
+  # Ensures logs are sent even if batch isn't full.
+  loki_flush_period_seconds: 20
+
+# =============================================================================
+# MARKET CONFIGURATION
+# =============================================================================
+# Defines the universe of symbols to trade.
+market:
+  # =========================================================================
+  # SYMBOLS LIST
+  # =========================================================================
+  # All trading pairs the services will process.
+  # Keep this list aligned with what your exchange account supports.
+  #
+  # Format: {BASE}{QUOTE} (e.g., BTCUSDT = Bitcoin/USDT)
+  #
+  # TIPS:
+  # - More symbols = more API calls and processing time
+  # - Remove illiquid symbols to avoid slippage
+  # - Comment out symbols you don't want to trade
+  # - For scalping, focus on high-liquidity pairs to minimize slippage
+  symbols:
+    - BTCUSDT
+    - ETHUSDT
+    - BCHUSDT
+    - XRPUSDT
+    # - LTCUSDT  # NOT IN TOP 100 SMOOTH
+    - SUNUSDT
+    - ETCUSDT
+    - LINKUSDT
+    # - DOGSUSDT  # NOT IN TOP 100 SMOOTH
+    - XLMUSDT
+    # - FLUXUSDT  # NOT IN TOP 100 SMOOTH
+    # - RPLUSDT  # NOT IN TOP 100 SMOOTH
+    # - ADAUSDT  # NOT IN TOP 100 SMOOTH
+    # - GMTUSDT  # NOT IN TOP 100 SMOOTH
+    - XMRUSDT
+    # - 1MBABYDOGEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DASHUSDT  # NOT IN TOP 100 SMOOTH
+    - BNBUSDT
+    # - ATOMUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIDAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAGAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONTUSDT  # NOT IN TOP 100 SMOOTH
+    # - BATUSDT  # NOT IN TOP 100 SMOOTH
+    # - CATIUSDT  # NOT IN TOP 100 SMOOTH
+    - VETUSDT
+    # - NEOUSDT  # NOT IN TOP 100 SMOOTH
+    # - HMSTRUSDT  # NOT IN TOP 100 SMOOTH
+    # - QTUMUSDT  # NOT IN TOP 100 SMOOTH
+    # - HEMIUSDT  # NOT IN TOP 100 SMOOTH
+    # - EIGENUSDT  # NOT IN TOP 100 SMOOTH
+    # - THETAUSDT  # NOT IN TOP 100 SMOOTH
+    # - KNCUSDT  # NOT IN TOP 100 SMOOTH
+    # - COMPUSDT  # NOT IN TOP 100 SMOOTH
+    # - DIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SCRUSDT  # NOT IN TOP 100 SMOOTH
+    # - BANDUSDT  # NOT IN TOP 100 SMOOTH
+    # - RLCUSDT  # NOT IN TOP 100 SMOOTH
+    # - SNXUSDT  # NOT IN TOP 100 SMOOTH
+    # - CRVUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUSHIUSDT  # NOT IN TOP 100 SMOOTH
+    # - STORJUSDT  # NOT IN TOP 100 SMOOTH
+    - AVAXUSDT
+    # - OPENUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENJUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAHARAUSDT  # NOT IN TOP 100 SMOOTH
+    # - DRIFTUSDT  # NOT IN TOP 100 SMOOTH
+    - RIVERUSDT
+    # - KOMAUSDT  # NOT IN TOP 100 SMOOTH
+    # - PNUTUSDT  # NOT IN TOP 100 SMOOTH
+    - TRXUSDT
+    - 1000PEPEUSDT
+    - BANUSDT
+    # - AKTUSDT  # NOT IN TOP 100 SMOOTH
+    # - HIGHUSDT  # NOT IN TOP 100 SMOOTH
+    # - XTZUSDT  # NOT IN TOP 100 SMOOTH
+    # - THEUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOLOUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000FLOKIUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHILLGUYUSDT  # NOT IN TOP 100 SMOOTH
+    # - KAIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BIOUSDT  # NOT IN TOP 100 SMOOTH
+    # - AEROUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZILUSDT  # NOT IN TOP 100 SMOOTH
+    - GPSUSDT
+    # - GUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZRXUSDT  # NOT IN TOP 100 SMOOTH
+    # - NEARUSDT  # NOT IN TOP 100 SMOOTH
+    - AAVEUSDT
+    # - KAVAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ORCAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOVEUSDT  # NOT IN TOP 100 SMOOTH
+    # - STXUSDT  # NOT IN TOP 100 SMOOTH
+    # - DOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - YFIUSDT  # NOT IN TOP 100 SMOOTH
+    - NMRUSDT
+    - VIRTUALUSDT
+    # - SPXUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEUSDT  # NOT IN TOP 100 SMOOTH
+    # - AVAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BARDUSDT  # NOT IN TOP 100 SMOOTH
+    # - YGGUSDT  # NOT IN TOP 100 SMOOTH
+    # - PROVEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KSMUSDT  # NOT IN TOP 100 SMOOTH
+    # - CKBUSDT  # NOT IN TOP 100 SMOOTH
+    # - VELODROMEUSDT  # NOT IN TOP 100 SMOOTH
+    - ASTERUSDT
+    # - WLFIUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOCAUSDT  # NOT IN TOP 100 SMOOTH
+    # - VANAUSDT  # NOT IN TOP 100 SMOOTH
+    - FFUSDT
+    # - NOMUSDT  # NOT IN TOP 100 SMOOTH
+    # - FILUSDT  # NOT IN TOP 100 SMOOTH
+    # - SOMIUSDT  # NOT IN TOP 100 SMOOTH
+    - PENGUUSDT
+    # - TRUUSDT  # NOT IN TOP 100 SMOOTH
+    - LUMIAUSDT
+    # - USUALUSDT  # NOT IN TOP 100 SMOOTH
+    # - AIXBTUSDT  # NOT IN TOP 100 SMOOTH
+    # - FARTCOINUSDT  # NOT IN TOP 100 SMOOTH
+    # - WCTUSDT  # NOT IN TOP 100 SMOOTH
+    # - KMNOUSDT  # NOT IN TOP 100 SMOOTH
+    - TREEUSDT
+    # - RSRUSDT  # NOT IN TOP 100 SMOOTH
+    # - CGPTUSDT  # NOT IN TOP 100 SMOOTH
+    - HIVEUSDT
+    # - EDUUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZEREBROUSDT  # NOT IN TOP 100 SMOOTH
+    # - COOKIEUSDT  # NOT IN TOP 100 SMOOTH
+    - ALCHUSDT
+    # - ZENUSDT  # NOT IN TOP 100 SMOOTH
+    # - SWARMSUSDT  # NOT IN TOP 100 SMOOTH
+    # - PROMUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUSDT  # NOT IN TOP 100 SMOOTH
+    - HOMEUSDT
+    # - OXTUSDT  # NOT IN TOP 100 SMOOTH
+    # - SEIUSDT  # NOT IN TOP 100 SMOOTH
+    # - CYBERUSDT  # NOT IN TOP 100 SMOOTH
+    # - SOLVUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARCUSDT  # NOT IN TOP 100 SMOOTH
+    # - AVAAIUSDT  # NOT IN TOP 100 SMOOTH
+    # - SKLUSDT  # NOT IN TOP 100 SMOOTH
+    # - BIGTIMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - WALUSDT  # NOT IN TOP 100 SMOOTH
+    - SOPHUSDT
+    # - LINEAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TRUMPUSDT  # NOT IN TOP 100 SMOOTH
+    # - MELANIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - VTHOUSDT  # NOT IN TOP 100 SMOOTH
+    # - POLYXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ANIMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - PIPPINUSDT  # NOT IN TOP 100 SMOOTH
+    - VVVUSDT
+    # - LAYERUSDT  # NOT IN TOP 100 SMOOTH
+    # - HEIUSDT  # NOT IN TOP 100 SMOOTH
+    # - B3USDT  # NOT IN TOP 100 SMOOTH
+    # - TWTUSDT  # NOT IN TOP 100 SMOOTH
+    - ATHUSDT
+    # - SHELLUSDT  # NOT IN TOP 100 SMOOTH
+    - STEEMUSDT
+    # - 1INCHUSDT  # NOT IN TOP 100 SMOOTH
+    # - REDUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHRUSDT  # NOT IN TOP 100 SMOOTH
+    # - ILVUSDT  # NOT IN TOP 100 SMOOTH
+    # - VICUSDT  # NOT IN TOP 100 SMOOTH
+    # - EPICUSDT  # NOT IN TOP 100 SMOOTH
+    # - NTRNUSDT  # NOT IN TOP 100 SMOOTH
+    # - MUBARAKUSDT  # NOT IN TOP 100 SMOOTH
+    # - LAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TUTUSDT  # NOT IN TOP 100 SMOOTH
+    # - MANAUSDT  # NOT IN TOP 100 SMOOTH
+    # - BROCCOLI714USDT  # NOT IN TOP 100 SMOOTH
+    - BANANAS31USDT
+    # - PLUMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000BONKUSDT  # NOT IN TOP 100 SMOOTH
+    - PARTIUSDT
+    # - ALICEUSDT  # NOT IN TOP 100 SMOOTH
+    # - MAVIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SUPERUSDT  # NOT IN TOP 100 SMOOTH
+    # - MMTUSDT  # NOT IN TOP 100 SMOOTH
+    - PAXGUSDT
+    # - CHZUSDT  # NOT IN TOP 100 SMOOTH
+    # - MLNUSDT  # NOT IN TOP 100 SMOOTH
+    - SANDUSDT
+    # - RVNUSDT  # NOT IN TOP 100 SMOOTH
+    # - BABYUSDT  # NOT IN TOP 100 SMOOTH
+    # - HYPERUSDT  # NOT IN TOP 100 SMOOTH
+    # - SFPUSDT  # NOT IN TOP 100 SMOOTH
+    # - SXTUSDT  # NOT IN TOP 100 SMOOTH
+    # - BICOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ASRUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DENTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ALPINEUSDT  # NOT IN TOP 100 SMOOTH
+    - SYRUPUSDT
+    # - IOTXUSDT  # NOT IN TOP 100 SMOOTH
+    # - FORMUSDT  # NOT IN TOP 100 SMOOTH
+    - WAXPUSDT
+    # - AWEUSDT  # NOT IN TOP 100 SMOOTH
+    # - DYDXUSDT  # NOT IN TOP 100 SMOOTH
+    - HUMAUSDT
+    # - AUSDT  # NOT IN TOP 100 SMOOTH
+    # - NKNUSDT  # NOT IN TOP 100 SMOOTH
+    - 1000SHIBUSDT
+    # - BSVUSDT  # NOT IN TOP 100 SMOOTH
+    - HYPEUSDT
+    # - RIFUSDT  # NOT IN TOP 100 SMOOTH
+    # - MASKUSDT  # NOT IN TOP 100 SMOOTH
+    # - RESOLVUSDT  # NOT IN TOP 100 SMOOTH
+    # - WIFUSDT  # NOT IN TOP 100 SMOOTH
+    # - SPKUSDT  # NOT IN TOP 100 SMOOTH
+    # - FUSDT  # NOT IN TOP 100 SMOOTH
+    - NEWTUSDT
+    # - PUMPUSDT  # NOT IN TOP 100 SMOOTH
+    - CUSDT
+    # - ERAUSDT  # NOT IN TOP 100 SMOOTH
+    - TRBUSDT
+    # - A2ZUSDT  # NOT IN TOP 100 SMOOTH
+    # - TOWNSUSDT  # NOT IN TOP 100 SMOOTH
+    # - XPLUSDT  # NOT IN TOP 100 SMOOTH
+    # - MITOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ATAUSDT  # NOT IN TOP 100 SMOOTH
+    - SKYUSDT
+    # - AVNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - 0GUSDT  # NOT IN TOP 100 SMOOTH
+    # - EDENUSDT  # NOT IN TOP 100 SMOOTH
+    - 2ZUSDT
+    # - CTSIUSDT  # NOT IN TOP 100 SMOOTH
+    # - YBUSDT  # NOT IN TOP 100 SMOOTH
+    # - BELUSDT  # NOT IN TOP 100 SMOOTH
+    # - TURTLEUSDT  # NOT IN TOP 100 SMOOTH
+    - CCUSDT
+    - WETUSDT
+    - KERNELUSDT
+    - PIXELUSDT
+    # - NIGHTUSDT  # NOT IN TOP 100 SMOOTH
+    - POWRUSDT
+    - SOLUSDT
+    # - DOLOUSDT  # NOT IN TOP 100 SMOOTH
+    # - ICXUSDT  # NOT IN TOP 100 SMOOTH
+    # - HAEDALUSDT  # NOT IN TOP 100 SMOOTH
+    # - TIAUSDT  # NOT IN TOP 100 SMOOTH
+    # - UNIUSDT  # NOT IN TOP 100 SMOOTH
+    # - VANRYUSDT  # NOT IN TOP 100 SMOOTH
+    # - ETHFIUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRTUSDT  # NOT IN TOP 100 SMOOTH
+    # - REZUSDT  # NOT IN TOP 100 SMOOTH
+    # - COTIUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENSUSDT  # NOT IN TOP 100 SMOOTH
+    # - LRCUSDT  # NOT IN TOP 100 SMOOTH
+    # - OGNUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZKUSDT  # NOT IN TOP 100 SMOOTH
+    # - ROSEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KASUSDT  # NOT IN TOP 100 SMOOTH
+    # - AXSUSDT  # NOT IN TOP 100 SMOOTH
+    # - LPTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARUSDT  # NOT IN TOP 100 SMOOTH
+    - DUSKUSDT
+    # - RENDERUSDT  # NOT IN TOP 100 SMOOTH
+    # - IMXUSDT  # NOT IN TOP 100 SMOOTH
+    # - RAREUSDT  # NOT IN TOP 100 SMOOTH
+    # - API3USDT  # NOT IN TOP 100 SMOOTH
+    # - APEUSDT  # NOT IN TOP 100 SMOOTH
+    # - SYSUSDT  # NOT IN TOP 100 SMOOTH
+    # - WOOUSDT  # NOT IN TOP 100 SMOOTH
+    # - JASMYUSDT  # NOT IN TOP 100 SMOOTH
+    # - POPCATUSDT  # NOT IN TOP 100 SMOOTH
+    # - STGUSDT  # NOT IN TOP 100 SMOOTH
+    # - MBOXUSDT  # NOT IN TOP 100 SMOOTH
+    # - SPELLUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000LUNCUSDT  # NOT IN TOP 100 SMOOTH
+    # - LUNA2USDT  # NOT IN TOP 100 SMOOTH
+    # - LDOUSDT  # NOT IN TOP 100 SMOOTH
+    # - MTLUSDT  # NOT IN TOP 100 SMOOTH
+    # - ICPUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIOUSDT  # NOT IN TOP 100 SMOOTH
+    - APTUSDT
+    # - USTCUSDT  # NOT IN TOP 100 SMOOTH
+    - QNTUSDT
+    # - FETUSDT  # NOT IN TOP 100 SMOOTH
+    # - FXSUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOOKUSDT  # NOT IN TOP 100 SMOOTH
+    # - COSUSDT  # NOT IN TOP 100 SMOOTH
+    - HBARUSDT
+    - ONGUSDT
+    - MAGICUSDT
+    # - CFXUSDT  # NOT IN TOP 100 SMOOTH
+    # - MINAUSDT  # NOT IN TOP 100 SMOOTH
+    # - ETHWUSDT  # NOT IN TOP 100 SMOOTH
+    # - GUNUSDT  # NOT IN TOP 100 SMOOTH
+    - ASTRUSDT
+    # - PHBUSDT  # NOT IN TOP 100 SMOOTH
+    - GMXUSDT
+    # - 1000CATUSDT  # NOT IN TOP 100 SMOOTH
+    # - GOATUSDT  # NOT IN TOP 100 SMOOTH
+    # - LQTYUSDT  # NOT IN TOP 100 SMOOTH
+    - INITUSDT
+    # - JOEUSDT  # NOT IN TOP 100 SMOOTH
+    # - RDNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000SATSUSDT  # NOT IN TOP 100 SMOOTH
+    # - GALAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOODENGUSDT  # NOT IN TOP 100 SMOOTH
+    # - XVSUSDT  # NOT IN TOP 100 SMOOTH
+    # - SANTOSUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACEUSDT  # NOT IN TOP 100 SMOOTH
+    # - BERAUSDT  # NOT IN TOP 100 SMOOTH
+    # - SSVUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARPAUSDT  # NOT IN TOP 100 SMOOTH
+    # - NFPUSDT  # NOT IN TOP 100 SMOOTH
+    # - AIUSDT  # NOT IN TOP 100 SMOOTH
+    - MANTAUSDT
+    # - OGUSDT  # NOT IN TOP 100 SMOOTH
+    # - PEOPLEUSDT  # NOT IN TOP 100 SMOOTH
+    # - ONDOUSDT  # NOT IN TOP 100 SMOOTH
+    # - IPUSDT  # NOT IN TOP 100 SMOOTH
+    # - CETUSUSDT  # NOT IN TOP 100 SMOOTH
+    # - TLMUSDT  # NOT IN TOP 100 SMOOTH
+    # - 1000000MOGUSDT  # NOT IN TOP 100 SMOOTH
+    # - ACTUSDT  # NOT IN TOP 100 SMOOTH
+    # - HIPPOUSDT  # NOT IN TOP 100 SMOOTH
+    # - DEGENUSDT  # NOT IN TOP 100 SMOOTH
+    - STOUSDT
+    # - SCRTUSDT  # NOT IN TOP 100 SMOOTH
+    - MORPHOUSDT
+    - TUSDT
+    # - ALTUSDT  # NOT IN TOP 100 SMOOTH
+    # - ARKMUSDT  # NOT IN TOP 100 SMOOTH
+    # - JUPUSDT  # NOT IN TOP 100 SMOOTH
+    - ACHUSDT
+    # - ARKUSDT  # NOT IN TOP 100 SMOOTH
+    # - STRKUSDT  # NOT IN TOP 100 SMOOTH
+    - GLMUSDT
+    # - IDUSDT  # NOT IN TOP 100 SMOOTH
+    - POLUSDT
+    # - ARBUSDT  # NOT IN TOP 100 SMOOTH
+    # - HFTUSDT  # NOT IN TOP 100 SMOOTH
+    # - GASUSDT  # NOT IN TOP 100 SMOOTH
+    # - PORTALUSDT  # NOT IN TOP 100 SMOOTH
+    - CAKEUSDT
+    # - ORDIUSDT  # NOT IN TOP 100 SMOOTH
+    # - BLURUSDT  # NOT IN TOP 100 SMOOTH
+    # - SAFEUSDT  # NOT IN TOP 100 SMOOTH
+    - SUIUSDT
+    - TONUSDT
+    # - AXLUSDT  # NOT IN TOP 100 SMOOTH
+    # - COWUSDT  # NOT IN TOP 100 SMOOTH
+    # - UMAUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRASSUSDT  # NOT IN TOP 100 SMOOTH
+    # - MAVUSDT  # NOT IN TOP 100 SMOOTH
+    - JSTUSDT
+    # - WLDUSDT  # NOT IN TOP 100 SMOOTH
+    # - METISUSDT  # NOT IN TOP 100 SMOOTH
+    - PENDLEUSDT
+    # - AEVOUSDT  # NOT IN TOP 100 SMOOTH
+    # - AGLDUSDT  # NOT IN TOP 100 SMOOTH
+    - DEXEUSDT
+    # - BNTUSDT  # NOT IN TOP 100 SMOOTH
+    # - PUNDIXUSDT  # NOT IN TOP 100 SMOOTH
+    # - ENAUSDT  # NOT IN TOP 100 SMOOTH
+    # - WUSDT  # NOT IN TOP 100 SMOOTH
+    - TAOUSDT
+    # - PYTHUSDT  # NOT IN TOP 100 SMOOTH
+    # - BBUSDT  # NOT IN TOP 100 SMOOTH
+    # - HOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - NOTUSDT  # NOT IN TOP 100 SMOOTH
+    # - IOUSDT  # NOT IN TOP 100 SMOOTH
+    # - PHAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEWUSDT  # NOT IN TOP 100 SMOOTH
+    # - LISTAUSDT  # NOT IN TOP 100 SMOOTH
+    # - JTOUSDT  # NOT IN TOP 100 SMOOTH
+    # - GRIFFAINUSDT  # NOT IN TOP 100 SMOOTH
+    # - NXPCUSDT  # NOT IN TOP 100 SMOOTH
+    # - AUCTIONUSDT  # NOT IN TOP 100 SMOOTH
+    - ZROUSDT
+    # - 1000RATSUSDT  # NOT IN TOP 100 SMOOTH
+    # - BANANAUSDT  # NOT IN TOP 100 SMOOTH
+    # - MOVRUSDT  # NOT IN TOP 100 SMOOTH
+    # - SYNUSDT  # NOT IN TOP 100 SMOOTH
+    # - BRETTUSDT  # NOT IN TOP 100 SMOOTH
+    # - XAIUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZETAUSDT  # NOT IN TOP 100 SMOOTH
+    # - OMUSDT  # NOT IN TOP 100 SMOOTH
+    # - TNSRUSDT  # NOT IN TOP 100 SMOOTH
+    # - LSKUSDT  # NOT IN TOP 100 SMOOTH
+    # - ZKCUSDT  # NOT IN TOP 100 SMOOTH
+    # - DYMUSDT  # NOT IN TOP 100 SMOOTH
+    # - IOSTUSDT  # NOT IN TOP 100 SMOOTH
+    - DOGEUSDT
+    # - RUNEUSDT  # NOT IN TOP 100 SMOOTH
+    # - EGLDUSDT  # NOT IN TOP 100 SMOOTH
+    # - BMTUSDT  # NOT IN TOP 100 SMOOTH
+    - KITEUSDT
+    - ALLOUSDT
+    - ENSOUSDT
+    # - MONUSDT  # NOT IN TOP 100 SMOOTH
+    # - NILUSDT  # NOT IN TOP 100 SMOOTH
+    # - SIGNUSDT  # NOT IN TOP 100 SMOOTH
+    # - MIRAUSDT  # NOT IN TOP 100 SMOOTH
+    - ZBTUSDT
+    # - GIGGLEUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLOWUSDT  # NOT IN TOP 100 SMOOTH
+    # - EULUSDT  # NOT IN TOP 100 SMOOTH
+    # - INJUSDT  # NOT IN TOP 100 SMOOTH
+    # - MEMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - BOMEUSDT  # NOT IN TOP 100 SMOOTH
+    # - VINEUSDT  # NOT IN TOP 100 SMOOTH
+    # - KAITOUSDT  # NOT IN TOP 100 SMOOTH
+    - ZECUSDT
+    # - OPUSDT  # NOT IN TOP 100 SMOOTH
+    # - CHESSUSDT  # NOT IN TOP 100 SMOOTH
+    # - SONICUSDT  # NOT IN TOP 100 SMOOTH
+    # - CLANKERUSDT  # NOT IN TOP 100 SMOOTH
+    # - IRYSUSDT  # NOT IN TOP 100 SMOOTH
+    - ACUUSDT
+    # - ALGOUSDT  # NOT IN TOP 100 SMOOTH
+    - ATUSDT
+    # - BANKUSDT  # NOT IN TOP 100 SMOOTH
+    # - BDXNUSDT  # NOT IN TOP 100 SMOOTH
+    - BIRBUSDT
+    # - BREVUSDT  # NOT IN TOP 100 SMOOTH
+    # - C98USDT  # NOT IN TOP 100 SMOOTH
+    - CARVUSDT
+    # - CELOUSDT  # NOT IN TOP 100 SMOOTH
+    # - DEEPUSDT  # NOT IN TOP 100 SMOOTH
+    - ESPUSDT
+    # - FHEUSDT  # NOT IN TOP 100 SMOOTH
+    # - FIGHTUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLOCKUSDT  # NOT IN TOP 100 SMOOTH
+    # - FLUIDUSDT  # NOT IN TOP 100 SMOOTH
+    # - FOGOUSDT  # NOT IN TOP 100 SMOOTH
+    # - FRAXUSDT  # NOT IN TOP 100 SMOOTH
+    # - GTCUSDT  # NOT IN TOP 100 SMOOTH
+    - HUSDT
+    # - ICNTUSDT  # NOT IN TOP 100 SMOOTH
+    - INXUSDT
+    # - IOTAUSDT  # NOT IN TOP 100 SMOOTH
+    - MAGMAUSDT
+    - MEGAUSDT
+    # - MERLUSDT  # NOT IN TOP 100 SMOOTH
+    # - METUSDT  # NOT IN TOP 100 SMOOTH
+    - POWERUSDT
+    # - PUFFERUSDT  # NOT IN TOP 100 SMOOTH
+    - RAVEUSDT
+    # - RECALLUSDT  # NOT IN TOP 100 SMOOTH
+    # - RONINUSDT  # NOT IN TOP 100 SMOOTH
+    - SAPIENUSDT
+    # - SENTUSDT  # NOT IN TOP 100 SMOOTH
+    - SKRUSDT
+    # - SQDUSDT  # NOT IN TOP 100 SMOOTH
+    - STABLEUSDT
+    # - TACUSDT  # NOT IN TOP 100 SMOOTH
+    # - TAIKOUSDT  # NOT IN TOP 100 SMOOTH
+    # - TAUSDT  # NOT IN TOP 100 SMOOTH
+    # - TRIAUSDT  # NOT IN TOP 100 SMOOTH
+    - USDCUSDT
+    - XAGUSDT
+    # - XANUSDT  # NOT IN TOP 100 SMOOTH
+    - XAUUSDT
+    - ZKPUSDT

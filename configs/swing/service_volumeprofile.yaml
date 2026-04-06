@@ -1,0 +1,45 @@
+# =============================================================================
+# SWING PROFILE - Volume Profile Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# Structure-based Volume Profile analysis for swing trading.
+# Detects Order Blocks (consolidation → impulsive move) on higher timeframes.
+#
+# SWING PROFILE:
+# - Uses 4h timeframe for structure detection
+# - 1000 hours lookback (~42 days / 6 weeks)
+# - Identifies major OB zones for swing entries
+# =============================================================================
+
+redis:
+  direction_ttl: 14400  # 4 hours
+  analysis_interval_seconds: 600  # 10 minutes
+  max_workers: 400
+
+volume_profile:
+  enabled: true
+  value_area_pct: 0.70
+  num_levels: 500
+  hvn_min_volume_pct: 0.02
+  lvn_max_volume_pct: 0.005
+  min_node_levels: 3
+
+  # Structure-based VP for swing trading
+  structure_vp_enabled: true
+  structure_lookback_h: 1000     # 1000 hours (~42 days)
+  structure_timeframe: "4h"      # 4-hour candles
+  structure_min_strength: 3.0    # Displacement must be 3× OB body
+  structure_consolidation_lookback: 10  # Initial lookback for POC calculation
+  structure_min_candles: 5
+  structure_num_levels: 500      # More levels for larger price ranges
+  structure_min_impulsive: 5     # Minimum 5 impulsive candles for swing
+  structure_max_opposite: 1      # Max 1 opposite candle in impulsive move
+  structure_poc_position_pct: 0.30  # POC must be in top/bottom 30% of range
+
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false

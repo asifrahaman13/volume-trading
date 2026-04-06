@@ -1,0 +1,17 @@
+# Base Go image for all services
+FROM golang:1.26-alpine AS base
+
+# Install build dependencies
+RUN apk add --no-cache git make gcc musl-dev
+
+WORKDIR /app
+
+# Copy go mod files first for better caching
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build all services
+RUN make build

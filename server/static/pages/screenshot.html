@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chart Screenshot</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; }
+        #chart { width: 1400px; height: 700px; position: relative; }
+        #vp-overlay { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; }
+    </style>
+</head>
+<body>
+    <div id="chart">
+        <canvas id="vp-overlay"></canvas>
+    </div>
+    <script src="/static/js/exchange.js"></script>
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const symbol = params.get('symbol') || 'BTCUSDT';
+        const timeframe = params.get('timeframe') || '15m';
+        const type = params.get('type') || 'execution'; // liquidation, watchlist, execution
+        const candles = parseInt(params.get('candles') || '500');
+        const callback = params.get('callback'); // Optional callback URL
+
+        let chart = null;
+        let candleSeries = null;
+        let volumeSeries = null;
+        let cvdSeries = null;
+        let zoneSeriesList = [];
+        let currentStructureVPs = [];
+        let vpOverlayCanvas = null;
+        let vpOverlayCtx = null;
+
+        function initChart() {
+            const container = document.getElementById('chart');
+            chart = LightweightCharts.createChart(container, {
+                width: 1400,
+                height: 700,
+                layout: { background: { type: 'solid', color: '#0a0a0a' }, textColor: '#a1a1a1' },
+                grid: { vertLines: { color: '#1a1a1a' }, horzLines: { color: '#1a1a1a' } },
+                rightPriceScale: { borderColor: '#262626' },
+                timeScale: { borderColor: '#262626', timeVisible: true },
+            });
+
+            candleSeries = chart.addCandlestickSeries({
+                upColor: '#22c55e', downColor: '#ef4444',
+                borderDownColor: '#ef4444', borderUpColor: '#22c55e',
+                wickDownColor: '#ef4444', wickUpColor: '#22c55e',
+            });
+
+            // Add volume histogram
+            volumeSeries = chart.addHistogramSeries({
+                priceFormat: { type: 'volume' },
+                priceScaleId: 'volume',
+            });
+            chart.priceScale('volume').applyOptions({
+                scaleMargins: { top: 0.85, bottom: 0 },
+            });
+
+            // Add CVD line series
+            cvdSeries = chart.addLineSeries({
+                color: '#f59e0b',
+                lineWidth: 2,
+                priceScaleId: 'cvd',
+                lastValueVisible: false,
+                priceLineVisible: false,
+            });
+            chart.priceScale('cvd').applyOptions({
+                scaleMargins: { top: 0.85, bottom: 0 },
+                visible: false,
+            });
+        }
+
+        async function loadAndCapture() {
+            try {
+                // Load candles
+                const candleRes = await fetch(`/api/chart/candles?symbol=${symbol}&timeframe=${timeframe}&limit=${candles}`);
+                const candleData = await candleRes.json();
+                candleSeries.setData(candleData);
+
+                // Load volume data
+                const volumeData = candleData.map(c => ({
+                    time: c.time,
+                    value: c.volume || 0,
+                    color: c.close >= c.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+                }));
+                volumeSeries.setData(volumeData);
+
+                const firstTime = candleData[0]?.time || 0;
+                const lastTime = candleData[candleData.length - 1]?.time || 0;
+                let swingMarkers = [];
+
+                // Load CVD data
+                await loadCVDData(candleData.length);
+
+                // Load Structure Volume Profile
+                await loadStructureVP(firstTime, lastTime);
+
+                // Load overlays based on type
+                if (type === 'liquidation') {
+                    await loadLiquidationZones(symbol, firstTime, lastTime);
+                } else if (type === 'watchlist') {
+                    await loadWatchlistData(symbol, firstTime, lastTime, swingMarkers);
+                } else if (type === 'execution') {
+                    await loadExecutionData(symbol, firstTime, lastTime, swingMarkers);
+                }
+
+                if (swingMarkers.length > 0) {
+                    swingMarkers.sort((a, b) => a.time - b.time);
+                    candleSeries.setMarkers(swingMarkers);
+                }
+
+                // Zoom out a bit - show 80% of visible range
+                chart.timeScale().fitContent();
+                await new Promise(r => setTimeout(r, 100));
+                
+                const visibleRange = chart.timeScale().getVisibleLogicalRange();
+                if (visibleRange) {
+                    const rangeSize = visibleRange.to - visibleRange.from;
+                    const padding = rangeSize * 0.1; // 10% padding on each side
+                    chart.timeScale().setVisibleLogicalRange({
+                        from: visibleRange.from - padding,
+                        to: visibleRange.to + padding
+                    });
+                }
+
+                // Wait for render and VP overlay
+                await new Promise(r => setTimeout(r, 800));
+
+                // Draw VP overlay one more time before screenshot
+                if (currentStructureVPs.length > 0) {
+                    drawAllVPOverlays();
+                }
+
+                await new Promise(r => setTimeout(r, 200));
+
+                // Take screenshot - need to composite chart + VP overlay
+                await takeCompositeScreenshot();
+
+            } catch (err) {
+                console.error('Screenshot error:', err);
+                window.screenshotError = err.message;
+            }
+        }
+
+        async function takeCompositeScreenshot() {
+            // Get chart screenshot
+            const chartCanvas = chart.takeScreenshot();
+            
+            // Create composite canvas
+            const compositeCanvas = document.createElement('canvas');
+            compositeCanvas.width = 1400;
+            compositeCanvas.height = 700;
+            const ctx = compositeCanvas.getContext('2d');
+            
+            // Draw chart first
+            ctx.drawImage(chartCanvas, 0, 0);
+            
+            // Draw VP overlay on top if exists
+            if (vpOverlayCanvas && currentStructureVPs.length > 0) {
+                ctx.drawImage(vpOverlayCanvas, 0, 0);
+            }
+            
+            // Convert to blob and send back
+            compositeCanvas.toBlob(async (blob) => {
+                if (callback) {
+                    await fetch(callback, { method: 'POST', body: blob });
+                } else {
+                    window.screenshotReady = true;
+                    window.screenshotBlob = blob;
+                    
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        window.screenshotDataURL = reader.result;
+                        document.body.setAttribute('data-screenshot-ready', 'true');
+                    };
+                    reader.readAsDataURL(blob);
+                }
+            }, 'image/png');
+        }
+
+        async function loadCVDData(limit) {
+            try {
+                const res = await fetch(`/api/chart/cvd?symbol=${symbol}&timeframe=${timeframe}&limit=${limit}`);
+                if (!res.ok) return;
+                
+                const cvdData = await res.json();
+                if (!cvdData || cvdData.length === 0) return;
+                
+                const lineData = cvdData.map(d => ({
+                    time: d.time,
+                    value: d.cvd
+                }));
+                
+                cvdSeries.setData(lineData);
+                chart.priceScale('cvd').applyOptions({ visible: true });
+                console.log(`Loaded CVD: ${lineData.length} points`);
+            } catch (err) {
+                console.error('Error loading CVD:', err);
+            }
+        }
+
+        async function loadStructureVP(firstTime, lastTime) {
+            try {
+                const res = await fetch(`/api/chart/structure-vp?symbol=${symbol}`);
+                if (!res.ok) return;
+                
+                const data = await res.json();
+                if (!data.structures || data.structures.length === 0) return;
+                
+                currentStructureVPs = data.structures;
+                console.log(`Loaded ${currentStructureVPs.length} structure VPs`);
+                
+                // Setup VP overlay canvas
+                vpOverlayCanvas = document.getElementById('vp-overlay');
+                vpOverlayCanvas.width = 1400;
+                vpOverlayCanvas.height = 700;
+                vpOverlayCtx = vpOverlayCanvas.getContext('2d');
+                
+                drawAllVPOverlays();
+            } catch (err) {
+                console.error('Error loading structure VP:', err);
+            }
+        }
+
+        function drawAllVPOverlays() {
+            if (!vpOverlayCtx || currentStructureVPs.length === 0) return;
+            
+            vpOverlayCtx.clearRect(0, 0, vpOverlayCanvas.width, vpOverlayCanvas.height);
+            
+            currentStructureVPs.forEach((svp, index) => {
+                drawSingleStructureVP(svp, index);
+            });
+        }
+
+        function drawSingleStructureVP(svp, index) {
+            if (!vpOverlayCtx || !candleSeries || !svp.price_levels) return;
+            
+            const isBullish = svp.direction === 'bullish';
+            const baseColor = isBullish ? [34, 197, 94] : [239, 68, 68]; // green or red
+            
+            // Find max volume for normalization
+            const maxVol = Math.max(...svp.price_levels.map(l => l.volume_pct || 0));
+            if (maxVol === 0) return;
+            
+            // Get time range for this structure
+            const startTime = new Date(svp.start_time).getTime() / 1000;
+            const endTime = new Date(svp.end_time).getTime() / 1000;
+            
+            // Convert to x coordinates
+            const startX = chart.timeScale().timeToCoordinate(startTime);
+            const endX = chart.timeScale().timeToCoordinate(endTime);
+            
+            if (startX === null || endX === null) return;
+            
+            const vpWidth = Math.abs(endX - startX);
+            const leftX = Math.min(startX, endX);
+            
+            // Draw each price level
+            svp.price_levels.forEach(level => {
+                const y = candleSeries.priceToCoordinate(level.price);
+                if (y === null) return;
+                
+                const barWidth = (level.volume_pct / maxVol) * vpWidth * 0.8;
+                const barHeight = 3;
+                
+                // Color intensity based on volume
+                const alpha = 0.3 + (level.volume_pct / maxVol) * 0.5;
+                
+                vpOverlayCtx.fillStyle = `rgba(${baseColor[0]}, ${baseColor[1]}, ${baseColor[2]}, ${alpha})`;
+                vpOverlayCtx.fillRect(leftX, y - barHeight/2, barWidth, barHeight);
+                
+                // Highlight POC
+                if (level.is_poc) {
+                    vpOverlayCtx.fillStyle = `rgba(255, 255, 255, 0.8)`;
+                    vpOverlayCtx.fillRect(leftX, y - 1, barWidth, 2);
+                }
+            });
+            
+            // Draw VAH/VAL lines
+            if (svp.vah && svp.val) {
+                const vahY = candleSeries.priceToCoordinate(svp.vah);
+                const valY = candleSeries.priceToCoordinate(svp.val);
+                
+                if (vahY !== null) {
+                    vpOverlayCtx.strokeStyle = `rgba(${baseColor[0]}, ${baseColor[1]}, ${baseColor[2]}, 0.6)`;
+                    vpOverlayCtx.setLineDash([4, 4]);
+                    vpOverlayCtx.beginPath();
+                    vpOverlayCtx.moveTo(leftX, vahY);
+                    vpOverlayCtx.lineTo(leftX + vpWidth, vahY);
+                    vpOverlayCtx.stroke();
+                }
+                
+                if (valY !== null) {
+                    vpOverlayCtx.beginPath();
+                    vpOverlayCtx.moveTo(leftX, valY);
+                    vpOverlayCtx.lineTo(leftX + vpWidth, valY);
+                    vpOverlayCtx.stroke();
+                }
+                vpOverlayCtx.setLineDash([]);
+            }
+        }
+
+        async function loadLiquidationZones(symbol, firstTime, lastTime) {
+            const res = await fetch(`/api/chart/liquidation?symbol=${symbol}`);
+            const zones = res.ok ? await res.json() : [];
+
+            zones.forEach(zone => {
+                if (!zone.low || !zone.high || zone.low === zone.high) return;
+                
+                const isBuy = zone.side === 'buy';
+                const lineColor = isBuy ? 'rgba(34, 197, 94, 0.8)' : 'rgba(239, 68, 68, 0.8)';
+                const fillColor = isBuy ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)';
+
+                const zoneSeries = chart.addBaselineSeries({
+                    baseValue: { type: 'price', price: zone.low },
+                    topLineColor: lineColor, topFillColor1: fillColor, topFillColor2: fillColor,
+                    bottomLineColor: lineColor, bottomFillColor1: fillColor, bottomFillColor2: fillColor,
+                    lineWidth: 1, priceLineVisible: false, lastValueVisible: false
+                });
+
+                const zoneData = [];
+                const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+                for (let t = firstTime; t <= lastTime; t += step) {
+                    zoneData.push({ time: Math.floor(t), value: zone.high });
+                }
+                if (zoneData.length > 1) {
+                    zoneSeries.setData(zoneData);
+                    zoneSeriesList.push(zoneSeries);
+                }
+
+                // Add label
+                candleSeries.createPriceLine({
+                    price: (zone.low + zone.high) / 2,
+                    color: lineColor, lineWidth: 0, axisLabelVisible: true,
+                    title: zone.origin ? `${isBuy ? 'Support' : 'Resistance'} (${zone.origin})` : (isBuy ? 'Support' : 'Resistance')
+                });
+            });
+        }
+
+        async function loadWatchlistData(symbol, firstTime, lastTime, swingMarkers) {
+            const res = await fetch(`/api/chart/watchlist?symbol=${symbol}`);
+            const data = res.ok ? await res.json() : {};
+
+            // FVGs
+            if (data.fvgs) {
+                data.fvgs.forEach(fvg => {
+                    const top = fvg.refined_top || fvg.gap_top;
+                    const bottom = fvg.refined_bottom || fvg.gap_bottom;
+                    addZone(bottom, top, 'rgba(59, 130, 246, 0.8)', 'rgba(59, 130, 246, 0.2)', firstTime, lastTime);
+                });
+            }
+
+            // Order Blocks
+            if (data.order_blocks) {
+                data.order_blocks.forEach(ob => {
+                    addZone(ob.low, ob.high, 'rgba(249, 115, 22, 0.8)', 'rgba(249, 115, 22, 0.2)', firstTime, lastTime);
+                });
+            }
+
+            // POI Zone
+            if (data.choch?.poi_zone) {
+                const poi = data.choch.poi_zone;
+                addZone(poi.low, poi.high, 'rgba(147, 51, 234, 0.8)', 'rgba(147, 51, 234, 0.15)', firstTime, lastTime);
+            }
+
+            // BOS markers
+            if (data.choch?.bos_levels) {
+                const isShort = data.direction === 'short';
+                data.choch.bos_levels.forEach((bos, idx) => {
+                    if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                        swingMarkers.push({
+                            time: bos.timestamp,
+                            position: isShort ? 'aboveBar' : 'belowBar',
+                            color: '#f472b6',
+                            shape: isShort ? 'arrowDown' : 'arrowUp',
+                            text: `B${idx + 1}`
+                        });
+                    }
+                });
+            }
+
+            // Internal levels
+            if (data.choch?.internal_levels) {
+                const isShort = data.direction === 'short';
+                data.choch.internal_levels.forEach((il, idx) => {
+                    if (il.price && il.timestamp >= firstTime && il.timestamp <= lastTime) {
+                        swingMarkers.push({
+                            time: il.timestamp,
+                            position: isShort ? 'belowBar' : 'aboveBar',
+                            color: '#22d3ee',
+                            shape: 'square',
+                            text: `L${idx + 1}`
+                        });
+                    }
+                });
+            }
+        }
+
+        async function loadExecutionData(symbol, firstTime, lastTime, swingMarkers) {
+            // Load watchlist for context
+            await loadWatchlistData(symbol, firstTime, lastTime, swingMarkers);
+
+            // Load execution-specific data
+            const res = await fetch(`/api/liquidation/execution?symbol=${symbol}`);
+            const data = res.ok ? await res.json() : {};
+
+            if (data.bos_levels) {
+                const isBearish = data.htf_direction === 'bearish';
+                data.bos_levels.forEach((bos, idx) => {
+                    if (bos.timestamp >= firstTime && bos.timestamp <= lastTime) {
+                        swingMarkers.push({
+                            time: bos.timestamp,
+                            position: isBearish ? 'aboveBar' : 'belowBar',
+                            color: '#f59e0b',
+                            shape: isBearish ? 'arrowDown' : 'arrowUp',
+                            text: `B${idx + 1}`
+                        });
+                    }
+                });
+            }
+
+            // Entry/SL lines
+            if (data.break_price > 0) {
+                candleSeries.createPriceLine({
+                    price: data.break_price, color: '#22c55e', lineWidth: 2,
+                    lineStyle: LightweightCharts.LineStyle.Dashed,
+                    axisLabelVisible: true, title: 'Entry'
+                });
+            }
+            if (data.protected_swing > 0) {
+                candleSeries.createPriceLine({
+                    price: data.protected_swing, color: '#ef4444', lineWidth: 2,
+                    lineStyle: LightweightCharts.LineStyle.Solid,
+                    axisLabelVisible: true, title: 'SL'
+                });
+            }
+        }
+
+        function addZone(low, high, lineColor, fillColor, firstTime, lastTime) {
+            const zoneSeries = chart.addBaselineSeries({
+                baseValue: { type: 'price', price: low },
+                topLineColor: lineColor, topFillColor1: fillColor, topFillColor2: fillColor,
+                bottomLineColor: lineColor, bottomFillColor1: fillColor, bottomFillColor2: fillColor,
+                lineWidth: 1, priceLineVisible: false, lastValueVisible: false
+            });
+
+            const zoneData = [];
+            const step = Math.max(1, Math.floor((lastTime - firstTime) / 100));
+            for (let t = firstTime; t <= lastTime; t += step) {
+                zoneData.push({ time: Math.floor(t), value: high });
+            }
+            if (zoneData.length > 1) {
+                zoneSeries.setData(zoneData);
+                zoneSeriesList.push(zoneSeries);
+            }
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', async () => {
+            await ExchangeManager.init();
+            initChart();
+            await loadAndCapture();
+        });
+    </script>
+</body>
+</html>

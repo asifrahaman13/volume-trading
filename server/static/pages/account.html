@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Account - Quant Trading</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/css/common.css">
+    <link rel="stylesheet" href="/static/css/account.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Quant Trading
+        </a>
+        <nav class="header-nav">
+            <a href="/account" class="active">Account</a>
+            <a href="/liquidation">Market Structure</a>
+            <a href="/trades">Trades</a>
+        </nav>
+        <div class="header-right">
+            <span id="trading-profile-badge" style="display:none; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; color: white; margin-right: 12px;"></span>
+            <div id="exchange-selector-container" class="exchange-selector-container"></div>
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="account-page">
+                <h1 class="page-title">Account Overview</h1>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Available Balance</div>
+                        <div class="stat-value" id="available-balance">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Equity</div>
+                        <div class="stat-value" id="total-equity">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Unrealized PnL</div>
+                        <div class="stat-value" id="unrealized-pnl">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Margin Used</div>
+                        <div class="stat-value" id="margin-used">--</div>
+                        <div class="stat-change">USDT</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Win Rate</div>
+                        <div class="stat-value" id="win-rate">--</div>
+                        <div class="stat-change" id="win-loss-count">-- wins / -- losses</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Total Realized PnL</div>
+                        <div class="stat-value" id="realized-pnl">--</div>
+                        <div class="stat-change">USDT (net after fees)</div>
+                    </div>
+                </div>
+
+                <div class="chart-controls" style="margin-bottom: 1rem; display: flex; align-items: center; gap: 1rem;">
+                    <span style="font-size: 0.875rem; color: var(--text-muted);">Show last:</span>
+                    <div class="trade-count-selector">
+                        <button class="count-btn" onclick="setTradeCount(15)">15</button>
+                        <button class="count-btn" onclick="setTradeCount(25)">25</button>
+                        <button class="count-btn" onclick="setTradeCount(50)">50</button>
+                        <button class="count-btn" onclick="setTradeCount(75)">75</button>
+                        <button class="count-btn active" onclick="setTradeCount(100)">100</button>
+                        <button class="count-btn" onclick="setTradeCount(200)">200</button>
+                        <button class="count-btn" onclick="setTradeCount(500)">500</button>
+                        <button class="count-btn" onclick="setTradeCount('all')">All</button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="font-size: 0.875rem; color: var(--text-muted);">Custom:</span>
+                        <input type="number" id="custom-count" class="form-control" style="width: 80px;" placeholder="e.g. 150" min="1" onchange="setCustomCount()">
+                    </div>
+                    <span style="font-size: 0.75rem; color: var(--text-muted);" id="trade-count-info">Showing 100 of -- trades</span>
+                </div>
+
+                <div class="chart-card" style="margin-bottom: 1rem;">
+                    <div class="chart-title">Trade PnL (Win/Loss per Trade)</div>
+                    <div class="chart-container" style="height: 300px;">
+                        <div class="chart-loading" id="pnlBarChart-loading">
+                            <div class="spinner"></div>
+                            <span class="chart-loading-text">Loading trades...</span>
+                        </div>
+                        <canvas id="pnlBarChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-title">Total Wins vs Losses (PnL)</div>
+                        <div class="chart-container">
+                            <div class="chart-loading" id="winLossChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading data...</span>
+                            </div>
+                            <canvas id="winLossChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-card">
+                        <div class="chart-title">Win/Loss Count</div>
+                        <div class="chart-container">
+                            <div class="chart-loading" id="winLossCountChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading data...</span>
+                            </div>
+                            <canvas id="winLossCountChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-title">Performance by Trading Session</div>
+                        <div class="chart-container">
+                            <div class="chart-loading" id="sessionChart-loading">
+                                <div class="spinner"></div>
+                                <span class="chart-loading-text">Loading sessions...</span>
+                            </div>
+                            <canvas id="sessionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="section-title">Open Positions</h2>
+                        <button class="btn-table" onclick="loadPositions()">Refresh</button>
+                    </div>
+                    <div id="positions-container">
+                        <div class="empty-state">Loading positions...</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+    <script src="/static/js/exchange.js"></script>
+    <script src="/static/js/account.js"></script>
+</body>
+</html>

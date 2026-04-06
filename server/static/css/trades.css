@@ -1,0 +1,58 @@
+.trades-page {
+    padding: 1.5rem;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+.trades-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.trades-table th,
+.trades-table td {
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.trades-table th {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    background: var(--bg-secondary);
+}
+
+.trades-table td {
+    font-size: 0.8125rem;
+}
+
+.trades-table tr:last-child td {
+    border-bottom: none;
+}
+
+.trades-table tbody tr:hover {
+    background: var(--bg-tertiary);
+}
+
+.partial-badge {
+    display: inline-block;
+    padding: 0.125rem 0.375rem;
+    border-radius: 3px;
+    font-size: 0.625rem;
+    font-weight: 500;
+    background: rgba(147, 51, 234, 0.15);
+    color: #a855f7;
+    margin-left: 0.25rem;
+}
+
+.exit-badge {
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+}

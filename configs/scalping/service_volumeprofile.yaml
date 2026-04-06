@@ -1,0 +1,176 @@
+# =============================================================================
+# SCALPING PROFILE - Volume Profile Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Volume Profile Service analyzes volume distribution at price levels to
+# identify key support/resistance zones. This replaces the Direction and
+# Liquidation services with a more professional approach based on actual
+# traded volume rather than smart money concepts.
+#
+# KEY CONCEPTS:
+# - POC (Point of Control): Price with highest traded volume - strongest S/R
+# - VAH (Value Area High): Upper boundary of 70% volume - resistance
+# - VAL (Value Area Low): Lower boundary of 70% volume - support
+# - HVN (High Volume Node): Clusters of high volume - strong S/R zones
+# - LVN (Low Volume Node): Low volume gaps - price moves fast through these
+#
+# TRADING STRATEGY:
+# - At VAH with aggressive sellers → SHORT (rejection)
+# - At VAH with aggressive buyers + close above → LONG (breakout)
+# - At VAL with aggressive buyers → LONG (rejection)
+# - At VAL with aggressive sellers + close below → SHORT (breakdown)
+# - POC acts as magnet - price tends to return to POC
+# - LVNs are targets - price moves quickly through them
+#
+# SCALPING PROFILE:
+# - Multiple timeframes for comprehensive analysis
+# - 1-hour TTL for fresh data
+# - 60s analysis interval for responsive updates
+# =============================================================================
+
+redis:
+  # -------------------------------------------------------------------------
+  # VOLUME PROFILE TTL
+  # -------------------------------------------------------------------------
+  # Time-to-live for volume profile data in Redis (in seconds).
+  # Should be at least 2× the analysis interval.
+  direction_ttl: 3600  # 1 hour
+  
+  # -------------------------------------------------------------------------
+  # ANALYSIS INTERVAL
+  # -------------------------------------------------------------------------
+  # How often (in seconds) to run volume profile analysis.
+  # Scalping: 60s - responsive to intraday changes
+  analysis_interval_seconds: 60
+  
+  # MAX_WORKERS
+  # Number of parallel workers for processing symbols.
+  max_workers: 400
+  
+  # =========================================================================
+  # VOLUME PROFILE TIMEFRAME (Legacy - used if timeframes not specified)
+  # =========================================================================
+  analysis_timeframe: "5m"
+  
+  # =========================================================================
+  # MAX CANDLES (Legacy - used if timeframes not specified)
+  # =========================================================================
+  max_candles: 288
+
+# =============================================================================
+# VOLUME PROFILE SPECIFIC CONFIGURATION
+# =============================================================================
+volume_profile:
+  # Enable/disable the volume profile service
+  enabled: true
+  
+  # -------------------------------------------------------------------------
+  # MULTIPLE TIMEFRAMES
+  # -------------------------------------------------------------------------
+  # Define multiple VP timeframes to analyze. Each timeframe creates a
+  # separate VP profile that can be displayed on the chart.
+  # The watchlist service will use ALL profiles for level detection.
+  timeframes:
+    - name: "1h"           # Display name / identifier
+      candle_tf: "5m"      # Candle timeframe to fetch
+      candles: 12          # 12 × 5m = 1 hour lookback
+      session_type: "1h"
+      
+    - name: "4h"
+      candle_tf: "5m"
+      candles: 48          # 48 × 5m = 4 hours lookback
+      session_type: "4h"
+      
+    - name: "daily"
+      candle_tf: "5m"
+      candles: 288         # 288 × 5m = 24 hours lookback
+      session_type: "daily"
+  
+  # -------------------------------------------------------------------------
+  # VALUE AREA PERCENTAGE
+  # -------------------------------------------------------------------------
+  # Percentage of total volume that defines the Value Area.
+  # Standard is 70% (one standard deviation in normal distribution).
+  # Higher = wider value area, lower = tighter value area.
+  value_area_pct: 0.70
+  
+  # -------------------------------------------------------------------------
+  # NUMBER OF PRICE LEVELS
+  # -------------------------------------------------------------------------
+  # How many price levels to divide the range into.
+  # Higher = more granular, lower = smoother.
+  # 500 provides precise levels for accurate entries.
+  num_levels: 500
+  
+  # -------------------------------------------------------------------------
+  # HVN DETECTION
+  # -------------------------------------------------------------------------
+  # Minimum volume percentage for a level to be considered HVN.
+  # Levels with volume >= this % of total are high volume nodes.
+  hvn_min_volume_pct: 0.02  # 2% of total volume
+  
+  # -------------------------------------------------------------------------
+  # LVN DETECTION
+  # -------------------------------------------------------------------------
+  # Maximum volume percentage for a level to be considered LVN.
+  # Levels with volume <= this % of total are low volume nodes.
+  lvn_max_volume_pct: 0.005  # 0.5% of total volume
+  
+  # -------------------------------------------------------------------------
+  # MINIMUM NODE LEVELS
+  # -------------------------------------------------------------------------
+  # Minimum consecutive price levels to form a node.
+  # Prevents single-level noise from being detected as nodes.
+  min_node_levels: 3
+
+  # -------------------------------------------------------------------------
+  # STRUCTURE-BASED VOLUME PROFILE
+  # -------------------------------------------------------------------------
+  # Detects consolidation zones followed by impulsive moves (Order Blocks)
+  # and calculates Volume Profile for each structure.
+  # This provides context-aware VP anchored to market structure.
+  
+  # Enable/disable structure-based VP detection
+  structure_vp_enabled: true
+  
+  # Hours to look back for structure patterns (default: 72 hours)
+  structure_lookback_h: 72
+  
+  # Timeframe for structure detection (default: 5m)
+  # Smaller timeframes = more patterns, larger = fewer but stronger
+  structure_timeframe: "5m"
+  
+  # Minimum displacement strength for Order Block detection
+  # Higher = fewer but stronger patterns (default: 2.0)
+  structure_min_strength: 3.0
+  
+  # Candles to look back from OB for consolidation start (default: 15)
+  structure_consolidation_lookback: 10
+  
+  # Minimum candles in structure (consolidation + impulsive) to be valid (default: 5)
+  structure_min_candles: 5
+  
+  # Number of price levels for structure VP histogram (default: 80)
+  structure_num_levels: 500
+  
+  # Minimum impulsive candles in move (default: 3)
+  structure_min_impulsive: 3
+  
+  # Max opposite candles allowed in impulsive move (default: 1)
+  structure_max_opposite: 1
+  
+  # POC position filter: POC must be in top/bottom X% of range
+  # For bearish OB: POC in upper 30% (sellers accumulated high)
+  # For bullish OB: POC in lower 30% (buyers accumulated low)
+  structure_poc_position_pct: 0.30
+
+# =============================================================================
+# EXCHANGE CONFIGURATION
+# =============================================================================
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trades - Quant Trading</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/css/common.css">
+    <link rel="stylesheet" href="/static/css/trades.css">
+</head>
+<body>
+    <header class="header">
+        <a href="/" class="header-logo">
+            <span>⚡</span> Quant Trading
+        </a>
+        <nav class="header-nav">
+            <a href="/account">Account</a>
+            <a href="/liquidation">Market Structure</a>
+            <a href="/trades" class="active">Trades</a>
+        </nav>
+        <div class="header-right">
+            <span id="trading-profile-badge" style="display:none; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; color: white; margin-right: 12px;"></span>
+            <div id="exchange-selector-container" class="exchange-selector-container"></div>
+            <div class="header-status">
+                <span class="status-dot" id="connection-status"></span>
+                <span id="status-text">Loading...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <main class="main full-width">
+            <div class="trades-page">
+                <div class="page-header">
+                    <h1 class="page-title">Trade History</h1>
+                    <div class="filter-bar">
+                        <input type="text" class="form-control" id="search-input" placeholder="Search symbol..." style="width: 160px;">
+                        <div class="tab-group">
+                            <button class="tab-btn active" id="tab-history" onclick="switchTab('history')">Completed</button>
+                            <button class="tab-btn" id="tab-active" onclick="switchTab('active')">Active</button>
+                        </div>
+                        <select class="form-control" id="result-filter" style="width: 100px;">
+                            <option value="">All</option>
+                            <option value="WIN">Wins</option>
+                            <option value="LOSS">Losses</option>
+                        </select>
+                        <button class="btn-table" onclick="loadData()">Refresh</button>
+                    </div>
+                </div>
+
+                <div class="stats-row" id="stats-row">
+                    <div class="stat-pill">
+                        <span>Total:</span>
+                        <span class="count" id="total-count">--</span>
+                    </div>
+                    <div class="stat-pill wins">
+                        <span>Wins:</span>
+                        <span class="count" id="wins-count">--</span>
+                    </div>
+                    <div class="stat-pill losses">
+                        <span>Losses:</span>
+                        <span class="count" id="losses-count">--</span>
+                    </div>
+                    <div class="stat-pill">
+                        <span>Win Rate:</span>
+                        <span class="count" id="winrate">--</span>
+                    </div>
+                    <div class="stat-pill profit">
+                        <span>Total PnL:</span>
+                        <span class="count" id="total-pnl">--</span>
+                    </div>
+                    <div class="stat-pill">
+                        <span>Fees:</span>
+                        <span class="count" id="total-fees">--</span>
+                    </div>
+                </div>
+
+                <div id="trades-container">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⏳</div>
+                        <div>Loading trades...</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+    <script src="/static/js/exchange.js"></script>
+    <script src="/static/js/trades.js"></script>
+</body>
+</html>

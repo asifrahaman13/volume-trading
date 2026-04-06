@@ -1,0 +1,159 @@
+# =============================================================================
+# INTRADAY PROFILE - Orderflow Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Orderflow Service monitors orderflow patterns for symbols at key Volume
+# Profile levels. For intraday, it uses REST API polling instead of WebSocket
+# to reduce connection overhead and API usage.
+#
+# WORKFLOW:
+# 1. Reads symbols at key VP levels from Redis (published by Watchlist Service)
+# 2. Polls Binance REST API for aggTrade/kline data at intervals
+# 3. Aggregates trades into footprint candles
+# 4. Detects orderflow patterns (Delta Exhaustion, Absorption, etc.)
+# 5. Publishes trade signals to Redis for Execution Service
+#
+# =============================================================================
+
+redis:
+  # How often to check for new symbols from Watchlist Service (seconds)
+  execution_interval_seconds: 60
+
+strategy:
+  strategy_execution:
+    enabled: true
+    
+    # =========================================================================
+    # ORDERFLOW CONFIGURATION
+    # =========================================================================
+    orderflow:
+      enabled: true
+      
+      # Data source: "rest" for polling (intraday/swing), "websocket" for real-time (scalping)
+      data_source: "rest"
+      
+      # Confirmation mode: "any" - any signal + price confirmation triggers
+      confirmation_mode: "any"
+      
+      # Number of candles to analyze for patterns
+      lookback_candles: 30
+      
+      # Minimum combined score: 1 signal is enough IF price confirms
+      min_combined_score: 1.0
+      
+      # Breakout continuation mode: enforce direction based on VP level
+      # VAH -> LONG only (breakout above value area, continuation up)
+      # VAL -> SHORT only (breakout below value area, continuation down)
+      breakout_continuation_mode: true
+      
+      # -----------------------------------------------------------------------
+      # REST API CONFIGURATION (for intraday)
+      # -----------------------------------------------------------------------
+      rest:
+        enabled: true
+        poll_interval_seconds: 60    # Poll every 60 seconds
+        candle_timeframe: "5m"       # 5-minute candles
+        candle_limit: 50             # Fetch last 50 candles
+        signal_ttl_seconds: 600      # 10 minutes
+        rate_limit_per_sec: 5        # Max 5 requests per second
+      
+      # -----------------------------------------------------------------------
+      # PATTERN DETECTION ALGORITHMS
+      # -----------------------------------------------------------------------
+      
+      # Delta Exhaustion: Detects when buying/selling pressure is exhausted
+      delta_exhaustion:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 12
+        min_delta_threshold_pct: 60.0    # Delta must be 60% of total volume
+        price_stall_atr_mult: 0.3        # Price stall threshold as ATR multiple
+        body_ratio_max: 0.4              # Max body/range ratio for exhaustion candle
+        weight: 1.0
+      
+      # Absorption: Detects when large orders absorb opposing flow
+      absorption:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 10
+        min_volume_mult: 1.5             # Volume must be 1.5x average
+        absorption_zone_ticks: 3         # Ticks from high/low to check absorption
+        min_absorption_ratio: 0.3        # 30% of volume at extreme
+        opposite_close_required: true    # Require close opposite to absorption
+        require_follow_through: true     # Require impulsive move after absorption
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
+        weight: 1.5
+      
+      # Imbalance Flip: Detects when buy/sell imbalance reverses
+      imbalance_flip:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 12
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        min_imbalances_trend: 3          # Min imbalances in trend direction
+        min_flip_imbalances: 2           # Min imbalances in flip direction
+        stacked_imbalance_levels: 3      # Consecutive levels for stacked
+        require_follow_through: true     # Require impulsive move after flip
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
+        weight: 1.2
+      
+      # Volume Spike No Progress: High volume but price doesn't move
+      volume_spike_no_progress:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 20
+        volume_spike_mult: 1.5           # Volume must be 1.5x average (was 2.0x)
+        max_body_atr_ratio: 0.3          # Body must be < 30% of ATR
+        max_range_atr_ratio: 0.5         # Range must be < 50% of ATR
+        weight: 1.3
+      
+      # Stacked Imbalance Failure: Multiple imbalances that fail to continue
+      stacked_imbalance_failure:
+        enabled: true
+        aggressive_entry: true
+        min_stacked_levels: 3            # Need 3 consecutive imbalance levels
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        failure_candles: 3               # Candles to confirm failure
+        failure_atr_mult: 0.5            # Price move threshold as ATR multiple
+        require_follow_through: true     # Require impulsive move after failure
+        follow_through_candles: 2        # Check next 2 candles for follow-through
+        follow_through_atr_mult: 0.3     # Need 0.3 ATR move in expected direction
+        weight: 1.5
+      
+      # Zone Imbalance: Imbalance at key price zones
+      zone_imbalance:
+        enabled: true
+        aggressive_entry: true
+        lookback_candles: 3              # Check last 3 candles at zone
+        imbalance_ratio: 3.0             # 3:1 ratio for imbalance detection
+        min_imbalances: 2                # Need at least 2 imbalances
+        require_delta_confirmation: false
+        weight: 2.0
+
+# =============================================================================
+# MARKET CONFIGURATION
+# =============================================================================
+market:
+  symbols: []  # Symbols are dynamically loaded from Watchlist Service
+
+# =============================================================================
+# EXCHANGE CONFIGURATION
+# =============================================================================
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false
+
+# =============================================================================
+# LOGGING CONFIGURATION
+# =============================================================================
+logging:
+  level: "debug"
+  max_bytes: 10485760
+  backup_count: 5
+  loki_enabled: false

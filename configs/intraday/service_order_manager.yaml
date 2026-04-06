@@ -1,0 +1,212 @@
+# =============================================================================
+# INTRADAY PROFILE - Order Manager Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# The Order Manager Service handles post-entry trade management:
+# - Cancels stale unfilled orders
+# - Implements trailing stop loss strategies
+# - Manages partial profit taking
+# - Executes CHOCH-based exits (structure-based exit strategy)
+#
+# WORKFLOW:
+# 1. Periodically scans open orders and positions
+# 2. Cancels orders that have been open too long without filling
+# 3. For open positions, evaluates trailing SL and exit conditions
+# 4. Moves SL to breakeven or trails it based on profit
+# 5. Takes partial profits at configured levels
+# 6. Exits on CHOCH (Change of Character) when activated
+#
+# INTRADAY TRADING PROFILE:
+# - 3-minute intervals between checks (more active management)
+# - 2-hour order cancellation (reasonable for day trades)
+# - Moderate trailing parameters
+# =============================================================================
+
+order_manager:
+  # -------------------------------------------------------------------------
+  # SERVICE SETTINGS
+  # -------------------------------------------------------------------------
+  
+  # ENABLED
+  # Master toggle for the order manager service.
+  enabled: true
+  
+  # INTERVAL_MINUTES
+  # How often (in minutes) to run order management checks.
+  #
+  # Intraday: 3 minutes - active management for day trades
+  # Swing: 5 minutes - positions are held longer
+  # Scalping: 1 minute
+  interval_minutes: 3
+  
+  # CANCEL_AFTER_MINUTES
+  # Cancel unfilled limit orders after this many minutes.
+  # Prevents orders from sitting indefinitely if price moves away.
+  #
+  # Intraday: 120 minutes (2 hours) - reasonable for day trading
+  # Swing: 360 minutes (6 hours) - give orders time to fill
+  # Scalping: 15 minutes
+  cancel_after_minutes: 120
+  
+  # MAX_PAGES / PAGE_SIZE
+  # Pagination settings for fetching orders from exchange.
+  # max_pages × page_size = maximum orders that can be processed.
+  max_pages: 5
+  page_size: 100
+  
+  # MAX_WORKERS
+  # Number of parallel workers for processing positions.
+  max_workers: 400
+
+  # =========================================================================
+  # TRAILING STOP LOSS CONFIGURATION
+  # =========================================================================
+  # Trailing SL moves the stop loss in the direction of profit to lock in gains.
+  # This implementation uses CHOCH-based exits rather than traditional trailing.
+  
+  trailing_sl:
+    # ENABLED
+    # Master toggle for trailing stop loss functionality.
+    enabled: true
+    
+    # TIMEFRAME
+    # Candlestick timeframe for trailing SL analysis.
+    # Should match or be close to the entry timeframe.
+    #
+    # Intraday: "5m" - 5-minute candles for SL management
+    timeframe: "5m"
+    
+    # CANDLE_LOOKBACK
+    # Number of candles to fetch for trailing SL analysis.
+    # More candles = more history for structure analysis.
+    candle_lookback: 200
+    
+    # =========================================================================
+    # SL TIERS - Dynamic Settings Based on Stop Loss Distance
+    # =========================================================================
+    # Different SL distances require different management approaches.
+    # Tighter SLs need earlier activation; wider SLs can wait longer.
+    #
+    # Each tier defines:
+    # - max_sl_distance_pct: Upper bound of SL distance for this tier
+    # - activation_sl_multiple: Profit multiple (of SL) before CHOCH exit activates
+    # - max_tp_payout: Maximum profit % to close position (0 = disabled)
+    #
+    # Example: If SL distance is 0.6% and activation_sl_multiple is 1.6:
+    #   CHOCH exit activates after 0.6% × 1.6 = 0.96% profit
+    #
+    # Tiers are evaluated in order - first matching tier is used.
+    sl_tiers:
+      # Tier 1: Very tight SL (< 0.5%)
+      # Tight SLs need higher profit multiple before trailing activates
+      # to avoid premature exits on small moves.
+      - max_sl_distance_pct: 0.5
+        activation_sl_multiple: 2.0   # Activate after 2× SL profit
+        max_tp_payout: 4.0            # Close at 4% profit max
+
+      # Tier 2: Tight SL (0.5% - 0.8%)
+      - max_sl_distance_pct: 0.8
+        activation_sl_multiple: 1.6   # Activate after 1.6× SL profit
+        max_tp_payout: 4.0
+      
+      # Tier 3: Normal SL (0.8% - 1.0%)
+      - max_sl_distance_pct: 1.0
+        activation_sl_multiple: 1.5   # Activate after 1.5× SL profit
+        max_tp_payout: 4.0
+      
+      # Tier 4: Wide SL (1.0% - 1.5%)
+      - max_sl_distance_pct: 1.5
+        activation_sl_multiple: 1.2   # Activate after 1.2× SL profit
+        max_tp_payout: 4.0
+      
+      # Tier 5: Very wide SL (> 1.5%) - catch-all tier
+      # Wide SLs can activate earlier since the move is already significant.
+      - max_sl_distance_pct: 100.0
+        activation_sl_multiple: 1.0   # Activate after 1× SL profit
+        max_tp_payout: 4.0
+
+    # =========================================================================
+    # PARTIAL PROFIT TAKING
+    # =========================================================================
+    # Automatically closes portions of profitable positions at different levels.
+    # This locks in some profit while letting the rest run.
+    #
+    # HOW IT WORKS:
+    # 1. Each tier has conditions: min R:R multiple AND min profit %
+    # 2. BOTH conditions must be met to trigger the tier
+    # 3. When triggered, closes the specified percentage of REMAINING position
+    # 4. Each tier can only trigger ONCE per position (tracked in Redis)
+    # 5. Tiers are evaluated in order - lower tiers trigger first
+    #
+    # EXAMPLE with 100 units position:
+    #   Entry: 100 units
+    #   Tier 1 triggers (3R, 3%): Close 30% → 30 units closed, 70 remaining
+    #   Tier 2 triggers (4R, 4%): Close 30% of 70 → 21 units closed, 49 remaining
+    #   Final: 51 units closed via partial profit, 49 units ride to TP/SL
+    #
+    # R:R CALCULATION:
+    #   Uses ORIGINAL SL distance from entry (not current trailed SL)
+    #   R:R = current_profit_pct / original_sl_distance_pct
+    partial_profit:
+      # ENABLED
+      # Master toggle for partial profit taking.
+      enabled: true 
+      
+      tiers:
+        # Tier 1: First partial at 3R AND 3% profit
+        # Conservative first take - lock in some profit early
+        - min_rr_multiple: 3.0           # Minimum 3× risk-reward
+          min_profit_pct: 3.0            # Minimum 3% price move from entry
+          close_percent: 0.3             # Close 30% of position
+        
+        # Tier 2: Second partial at 4R AND 4% profit
+        # Take more profit as the trade extends
+        - min_rr_multiple: 4.0           # Minimum 4× risk-reward
+          min_profit_pct: 4.0            # Minimum 4% price move from entry
+          close_percent: 0.3             # Close 30% of remaining position
+
+    # =========================================================================
+    # CHOCH EXIT STRATEGY (Structure-Based Exit)
+    # =========================================================================
+    # Market structure approach to trade management.
+    # Exits the position when market structure changes against the trade.
+    #
+    # HOW IT WORKS:
+    # 1. After entry, the entry candle becomes the first BOS (Break of Structure)
+    # 2. As price moves in our favor, new BOS levels are established
+    # 3. Between the last two BOS, we calculate the "internal level":
+    #    - For LONG: internal level = lowest low between the two BOS
+    #    - For SHORT: internal level = highest high between the two BOS
+    # 4. If any candle CLOSES beyond the internal level → CHOCH → EXIT
+    #
+    # This exits the trade when the favorable structure breaks, indicating
+    # the move may be over. It's a dynamic exit that adapts to price action.
+    #
+    # ACTIVATION:
+    # CHOCH exit only activates after profit reaches the tier's activation_sl_multiple.
+    # This prevents exiting too early on normal pullbacks.
+    choch_exit:
+      # ENABLED
+      # Master toggle for CHOCH-based exits.
+      enabled: true
+      
+      # TIMEFRAME
+      # Candlestick timeframe for CHOCH exit analysis.
+      # Should match trailing_sl timeframe for consistency.
+      timeframe: "5m"
+      
+      # CANDLE_LOOKBACK
+      # Number of candles to fetch for BOS chain analysis.
+      # More candles = longer history for structure detection.
+      candle_lookback: 250
+
+      # SWING_LOOKBACK
+      # Number of candles on each side to confirm a swing point.
+      # BOS candles are validated as swing points for reliability.
+      #
+      # Set to 0 to disable swing validation (any break counts as BOS).
+      # Higher values = stricter BOS validation (fewer but more significant)
+      #
+      # 10 = requires 10 candles on each side to confirm swing
+      swing_lookback: 10

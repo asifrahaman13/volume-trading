@@ -1,0 +1,65 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+jobs:
+  go-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: true
+
+      - name: Go fmt (check)
+        run: |
+          test -z "$(gofmt -l .)"
+
+      - name: Go vet
+        run: |
+          go vet ./...
+
+      - name: Go test
+        run: |
+          go test ./tests/... -v
+
+      - name: Go build
+        run: |
+          go build ./...
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build direction service Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./cmd/service_direction/Dockerfile
+          push: false
+          tags: quant-trading-direction:test
+          target: production
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build execution service Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./cmd/service_execution/Dockerfile
+          push: false
+          tags: quant-trading-execution:test
+          target: production
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,50 @@
+# =============================================================================
+# INTRADAY PROFILE - Volume Profile Service Configuration
+# =============================================================================
+#
+# PURPOSE:
+# Session-based Volume Profile analysis for intraday trading.
+# Builds VP for each trading session (Asia, London, NY) to identify key levels.
+#
+# INTRADAY PROFILE:
+# - Uses session-based VP (Asia, London, NY sessions)
+# - Full traditional trading sessions (not ICT killzones)
+# - Identifies key session levels for intraday entries
+#
+# NOTE: session_definitions are inherited from shared.yaml
+# =============================================================================
+
+redis:
+  direction_ttl: 7200  # 2 hours
+  analysis_interval_seconds: 300  # 5 minutes
+  max_workers: 400
+
+volume_profile:
+  enabled: true
+  value_area_pct: 0.70
+  num_levels: 500
+  hvn_min_volume_pct: 0.02
+  lvn_max_volume_pct: 0.005
+  min_node_levels: 3
+
+  # VP Type: "session" for intraday (trading session based)
+  # - "structure": Order Block based VP (good for swing/scalping)
+  # - "session": Trading session based VP (good for intraday)
+  vp_type: "session"
+
+  # Session-based VP settings
+  session_vp_enabled: true
+  session_lookback_days: 15        # 15 days to get last 10 sessions of each type
+  session_timeframe: "5m"          # 5-minute candles for session VP
+  session_build_minutes: "60"      # Use first 60 minutes of session for VP (for breakout trading)
+                                   # Set to "full" to use entire session range
+
+  # Structure-based VP settings (disabled for intraday, kept for reference)
+  structure_vp_enabled: false
+
+exchanges:
+  binance:
+    enabled: true
+    api_key: ${BINANCE_API_KEY}
+    api_secret: ${BINANCE_API_SECRET}
+    testnet: false

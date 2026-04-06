@@ -1,0 +1,1106 @@
+basePath: /api
+definitions:
+  github_com_asifr_quant-trading_internal_models.BOSLevel:
+    properties:
+      bos_price:
+        description: Close price of the BOS candle
+        type: number
+      index:
+        description: Candle index where BOS occurred
+        type: integer
+      price:
+        description: Price level of the BOS (swing high/low that was broken)
+        type: number
+      timestamp:
+        description: Unix timestamp of the BOS candle
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_internal_models.BOSLevelData:
+    properties:
+      bos_price:
+        type: number
+      index:
+        type: integer
+      price:
+        type: number
+      timestamp:
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_internal_models.CandleCacheData:
+    properties:
+      close:
+        type: number
+      high:
+        type: number
+      low:
+        type: number
+      open:
+        type: number
+      timestamp:
+        type: string
+      volume:
+        type: number
+    type: object
+  github_com_asifr_quant-trading_internal_models.DirectionCacheData:
+    properties:
+      candles_analyzed:
+        type: integer
+      direction:
+        type: string
+      last_candle:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.CandleCacheData'
+      market_structure:
+        allOf:
+        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.MarketStructureCacheData'
+        description: Market structure
+      symbol:
+        type: string
+      timeframe:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.InternalLevel:
+    properties:
+      from_bos:
+        description: Index of the prior BOS (0-based)
+        type: integer
+      index:
+        description: Candle index where the internal level was found
+        type: integer
+      price:
+        description: The internal low (bearish) or high (bullish) between two BOS
+        type: number
+      timestamp:
+        description: Unix timestamp of the internal level candle
+        type: integer
+      to_bos:
+        description: Index of the next BOS (0-based)
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData:
+    properties:
+      bos_levels:
+        description: All BOS levels found
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevelData'
+        type: array
+      break_candle_idx:
+        description: Index of the break candle
+        type: integer
+      break_candle_time:
+        description: Timestamp of the break candle
+        type: integer
+      break_price:
+        description: Price at which CHOCH occurred
+        type: number
+      candles_analyzed:
+        description: Number of candles analyzed
+        type: integer
+      choch_direction:
+        description: 'CHOCH direction we''re looking for: bullish, bearish'
+        type: string
+      has_choch:
+        description: Whether CHOCH was detected
+        type: boolean
+      htf_direction:
+        description: 'HTF direction from watchlist: long, short'
+        type: string
+      internal_level:
+        description: Current internal level (between last two BOS)
+        type: number
+      internal_levels:
+        description: Internal levels between BOS pairs
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel'
+        type: array
+      new_structure:
+        description: New market structure after CHOCH
+        type: string
+      protected_swing:
+        description: The swing that was broken (SL level)
+        type: number
+      start_timestamp:
+        description: Timestamp we started CHOCH detection from
+        type: integer
+      symbol:
+        type: string
+      timeframe:
+        description: Execution timeframe used
+        type: string
+      timestamp:
+        description: When this data was generated
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist:
+    properties:
+      current_price:
+        type: number
+      direction: {}
+      fvg_zones: {}
+      has_watchlist:
+        type: boolean
+      liquidation_zones: {}
+      liquidity_targets:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData'
+      locked:
+        type: boolean
+      manual_override:
+        type: boolean
+      nearest_resistance:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData'
+      nearest_support:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.ZoneDistanceData'
+      service_version:
+        type: string
+      symbol:
+        type: string
+      timeframe:
+        type: string
+      timestamp:
+        type: string
+      watchlist_entry:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.LiquidityTargetData:
+    properties:
+      distance:
+        type: number
+      distance_pct:
+        type: number
+      index:
+        type: integer
+      price:
+        type: number
+      type:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData:
+    properties:
+      buy_side_liquidity:
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData'
+        type: array
+      sell_side_liquidity:
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetData'
+        type: array
+    type: object
+  github_com_asifr_quant-trading_internal_models.MarketStructureCacheData:
+    properties:
+      current_trend:
+        description: bullish/bearish/unknown
+        type: string
+      last_bos:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
+      last_choch:
+        $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
+      structure_events:
+        description: BOS/CHOCH events
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.StructureEventCacheData'
+        type: array
+      swing_points:
+        description: All significant swing points
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.SwingPointCacheData'
+        type: array
+    type: object
+  github_com_asifr_quant-trading_internal_models.StructureEventCacheData:
+    properties:
+      break_index:
+        description: Index of the break candle
+        type: integer
+      break_price:
+        description: Price at which break occurred
+        type: number
+      break_timestamp:
+        description: Unix timestamp
+        type: integer
+      direction:
+        description: Direction AFTER this event
+        type: string
+      swing_index:
+        description: Index of the broken swing
+        type: integer
+      swing_price:
+        description: Price of the broken swing
+        type: number
+      swing_type:
+        description: '"high" or "low"'
+        type: string
+      type:
+        description: '"BOS" or "CHOCH"'
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.SwingPointCacheData:
+    properties:
+      index:
+        type: integer
+      label:
+        description: '"HH", "HL", "LH", "LL" based on structure'
+        type: string
+      price:
+        type: number
+      timestamp:
+        type: integer
+      type:
+        description: '"high" or "low"'
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.Trade:
+    properties:
+      confirmation_type:
+        type: string
+      created_at:
+        type: string
+      direction:
+        type: string
+      entry:
+        type: number
+      entry_zone_type:
+        type: string
+      exchange:
+        type: string
+      order_id:
+        type: string
+      original_sl:
+        type: number
+      original_sl_distance_pct:
+        type: number
+      original_tp:
+        type: number
+      pair:
+        type: string
+      quantity:
+        type: number
+      side:
+        type: string
+      symbol:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData:
+    properties:
+      bos_levels:
+        description: LTF BOS levels found during CHOCH analysis
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.BOSLevel'
+        type: array
+      break_candle_idx:
+        type: integer
+      break_price:
+        type: number
+      candle_count:
+        description: Number of candles used for CHOCH detection
+        type: integer
+      has_choch:
+        type: boolean
+      internal_level:
+        description: Internal level between last two BOS (the level that must be broken
+          for CHOCH)
+        type: number
+      internal_level_idx:
+        description: Index of the candle with the internal level
+        type: integer
+      internal_levels:
+        description: Internal levels between consecutive BOS pairs
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.InternalLevel'
+        type: array
+      poi_zone:
+        allOf:
+        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData'
+        description: 'POI Zone: Area from extreme swing to CHOCH break candle'
+      swing_index:
+        type: integer
+      swing_price:
+        type: number
+      timeframe:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistCacheData:
+    properties:
+      choch:
+        allOf:
+        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCHOCHData'
+        description: CHOCH data if detected
+      direction:
+        description: '"long" or "short"'
+        type: string
+      expires_at:
+        description: When this watchlist entry expires
+        type: string
+      fvgs:
+        description: ALL valid FVGs (not just first/last)
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistFVGData'
+        type: array
+      liquidity_targets:
+        allOf:
+        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidityTargetsCacheData'
+        description: TP targets
+      market_structure:
+        description: '"bullish", "bearish", "ranged"'
+        type: string
+      order_blocks:
+        description: ALL valid Order Blocks
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData'
+        type: array
+      symbol:
+        type: string
+      timeframe:
+        description: HTF timeframe used for analysis
+        type: string
+      timestamp:
+        type: string
+      zone:
+        allOf:
+        - $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistZoneData'
+        description: HTF liquidation zone
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistFVGData:
+    properties:
+      atr:
+        type: number
+      entry_price:
+        description: Calculated entry at configured %
+        type: number
+      fvg_candle_idx:
+        type: integer
+      fvg_type:
+        description: '"bullish" or "bearish"'
+        type: string
+      gap_bottom:
+        type: number
+      gap_size:
+        type: number
+      gap_top:
+        type: number
+      stop_loss:
+        description: Calculated SL at opposite side of zone
+        type: number
+      timestamp:
+        description: When the FVG candle was formed (for dynamic LTF candle calculation)
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistOrderBlockData:
+    properties:
+      candle_idx:
+        type: integer
+      close:
+        type: number
+      displacement:
+        description: Price displacement after OB
+        type: number
+      entry_price:
+        description: Calculated entry at configured %
+        type: number
+      high:
+        type: number
+      low:
+        type: number
+      ob_type:
+        description: '"bullish" or "bearish"'
+        type: string
+      open:
+        type: number
+      stop_loss:
+        description: Calculated SL
+        type: number
+      timestamp:
+        description: When the OB candle was formed (for dynamic LTF candle calculation)
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistPOIZoneData:
+    properties:
+      algorithm:
+        description: '"structure_break" or "liquidity_sweep"'
+        type: string
+      end_idx:
+        type: integer
+      end_timestamp:
+        type: string
+      high:
+        type: number
+      low:
+        type: number
+      start_idx:
+        type: integer
+      start_timestamp:
+        type: string
+    type: object
+  github_com_asifr_quant-trading_internal_models.WatchlistZoneData:
+    properties:
+      high:
+        type: number
+      low:
+        type: number
+      type:
+        description: '"support" or "resistance"'
+        type: string
+      zone_idx:
+        description: Zone index from liquidation service
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_internal_models.ZoneDistanceData:
+    properties:
+      distance:
+        type: number
+      distance_pct:
+        type: number
+      type:
+        type: string
+      zone_high:
+        type: number
+      zone_low:
+        type: number
+    type: object
+  github_com_asifr_quant-trading_server_dto.ChartCandle:
+    description: OHLC candlestick data for charting
+    properties:
+      close:
+        example: 45200
+        type: number
+      high:
+        example: 45500
+        type: number
+      low:
+        example: 44800
+        type: number
+      open:
+        example: 45000
+        type: number
+      time:
+        example: 1710000000
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_server_dto.LiquidationZone:
+    description: Liquidation zone with price levels and metadata
+    properties:
+      high:
+        example: 45200
+        type: number
+      low:
+        example: 44800
+        type: number
+      origin:
+        example: OTE
+        type: string
+      price:
+        example: 45000.5
+        type: number
+      side:
+        enum:
+        - buy
+        - sell
+        example: buy
+        type: string
+      type:
+        example: support
+        type: string
+    type: object
+  github_com_asifr_quant-trading_server_dto.PositionSummary:
+    description: Aggregated position summary combining partial closes
+    properties:
+      duration:
+        example: 1h 0m
+        type: string
+      entry_price:
+        example: 45000
+        type: number
+      entry_time:
+        example: 1710000000
+        type: integer
+      exit_reason:
+        example: Take Profit
+        type: string
+      exit_time:
+        example: 1710003600
+        type: integer
+      net_pnl:
+        example: 140.9
+        type: number
+      pair:
+        example: B-BTC_USDT
+        type: string
+      result:
+        enum:
+        - WIN
+        - LOSS
+        example: WIN
+        type: string
+      side:
+        enum:
+        - LONG
+        - SHORT
+        example: LONG
+        type: string
+      symbol:
+        example: BTCUSDT
+        type: string
+      total_fees:
+        example: 9.1
+        type: number
+      total_pnl:
+        example: 150
+        type: number
+      trade_count:
+        example: 2
+        type: integer
+    type: object
+  github_com_asifr_quant-trading_server_dto.PrecisionResponse:
+    description: Price precision information for a trading symbol
+    properties:
+      precision:
+        example: 2
+        type: integer
+      symbol:
+        example: BTCUSDT
+        type: string
+    type: object
+  github_com_asifr_quant-trading_server_dto.TradeHistory:
+    description: Individual completed trade with profit/loss calculation
+    properties:
+      duration:
+        example: 1h 0m
+        type: string
+      entry_price:
+        example: 45000
+        type: number
+      entry_time:
+        example: 1710000000
+        type: integer
+      entry_value:
+        example: 4500
+        type: number
+      exit_price:
+        example: 46000
+        type: number
+      exit_reason:
+        example: Take Profit
+        type: string
+      exit_time:
+        example: 1710003600
+        type: integer
+      exit_value:
+        example: 4600
+        type: number
+      fees:
+        example: 4.55
+        type: number
+      is_partial:
+        example: false
+        type: boolean
+      net_pnl:
+        example: 95.45
+        type: number
+      pair:
+        example: B-BTC_USDT
+        type: string
+      pnl:
+        example: 100
+        type: number
+      pnl_percent:
+        example: 2.22
+        type: number
+      quantity:
+        example: 0.1
+        type: number
+      result:
+        enum:
+        - WIN
+        - LOSS
+        example: WIN
+        type: string
+      side:
+        enum:
+        - LONG
+        - SHORT
+        example: LONG
+        type: string
+      symbol:
+        example: BTCUSDT
+        type: string
+    type: object
+  github_com_asifr_quant-trading_server_dto.TradeHistoryResponse:
+    description: Complete trade history with individual trades, positions, and statistics
+    properties:
+      positions:
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.PositionSummary'
+        type: array
+      stats:
+        $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeStats'
+      trades:
+        items:
+          $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistory'
+        type: array
+    type: object
+  github_com_asifr_quant-trading_server_dto.TradeStats:
+    description: Trading statistics and performance metrics
+    properties:
+      losses:
+        example: 12
+        type: integer
+      net_pnl:
+        example: 1350
+        type: number
+      partial_count:
+        example: 20
+        type: integer
+      total_fees:
+        example: 150
+        type: number
+      total_pnl:
+        example: 1500
+        type: number
+      total_positions:
+        example: 30
+        type: integer
+      total_trades:
+        example: 50
+        type: integer
+      win_rate:
+        example: 60
+        type: number
+      wins:
+        example: 18
+        type: integer
+    type: object
+host: localhost:3000
+info:
+  contact:
+    name: API Support
+    url: https://github.com/asifrahaman13/quant-trading
+  description: |-
+    Algorithmic trading API for cryptocurrency futures using market structure analysis.
+    Provides market data, liquidation zones, watchlist management, trade execution, and account information.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  title: Quant Trading API
+  version: 1.1.1
+paths:
+  /account/balance:
+    get:
+      consumes:
+      - application/json
+      description: Fetches cross margin account balance and details
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get account balance
+      tags:
+      - Account
+  /chart/candles:
+    get:
+      consumes:
+      - application/json
+      description: Fetches OHLC candlestick data for a trading symbol
+      parameters:
+      - default: BTCUSDT
+        description: Trading symbol
+        in: query
+        name: symbol
+        type: string
+      - default: 15m
+        description: Candle timeframe
+        enum:
+        - 1m
+        - 5m
+        - 15m
+        - 30m
+        - 1h
+        - 4h
+        - 1d
+        in: query
+        name: timeframe
+        type: string
+      - default: 300
+        description: Number of candles
+        in: query
+        maximum: 3000
+        minimum: 1
+        name: limit
+        type: integer
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.ChartCandle'
+            type: array
+      summary: Get candlestick data
+      tags:
+      - Chart
+  /chart/liquidation:
+    get:
+      consumes:
+      - application/json
+      description: Fetches support/resistance zones and liquidity targets for chart
+        overlay
+      parameters:
+      - default: BTCUSDT
+        description: Trading symbol
+        in: query
+        name: symbol
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.LiquidationZone'
+            type: array
+      summary: Get liquidation zones for a symbol
+      tags:
+      - Chart
+  /chart/ordermanager-bos:
+    get:
+      consumes:
+      - application/json
+      description: Calculates BOS chain for order manager CHOCH exit visualization
+      parameters:
+      - description: Trading symbol
+        in: query
+        name: symbol
+        required: true
+        type: string
+      - default: 5m
+        description: Candle timeframe
+        in: query
+        name: timeframe
+        type: string
+      - default: 250
+        description: Number of candles
+        in: query
+        name: limit
+        type: integer
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get Order Manager BOS chain
+      tags:
+      - Chart
+  /chart/positions:
+    get:
+      consumes:
+      - application/json
+      description: Fetches all open futures positions
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              additionalProperties: true
+              type: object
+            type: array
+      summary: Get open positions
+      tags:
+      - Account
+  /chart/swingpoints:
+    get:
+      consumes:
+      - application/json
+      description: Fetches market structure swing points and direction data
+      parameters:
+      - description: Trading symbol
+        in: query
+        name: symbol
+        required: true
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.DirectionCacheData'
+      summary: Get swing points data
+      tags:
+      - Chart
+  /chart/watchlist:
+    get:
+      consumes:
+      - application/json
+      description: Fetches FVGs, Order Blocks, and CHOCH data for a symbol
+      parameters:
+      - description: Trading symbol
+        in: query
+        name: symbol
+        required: true
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.WatchlistCacheData'
+      summary: Get watchlist data for a symbol
+      tags:
+      - Chart
+  /config/chart:
+    get:
+      consumes:
+      - application/json
+      description: Returns timeframe and candle configuration for the chart UI
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get chart configuration
+      tags:
+      - Config
+  /config/symbols:
+    get:
+      consumes:
+      - application/json
+      description: Returns list of configured trading symbols for the exchange
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              type: string
+            type: array
+      summary: Get configured symbols
+      tags:
+      - Config
+  /liquidation/all:
+    get:
+      consumes:
+      - application/json
+      description: Fetches liquidation zones for all symbols with watchlist status
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LiquidationWithWatchlist'
+            type: array
+      summary: Get all liquidation data
+      tags:
+      - Liquidation
+  /liquidation/execution:
+    get:
+      consumes:
+      - application/json
+      description: Fetches LTF CHOCH detection data including BOS levels and internal
+        levels
+      parameters:
+      - description: Trading symbol
+        in: query
+        name: symbol
+        required: true
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.LTFCHOCHCacheData'
+      summary: Get execution CHOCH data
+      tags:
+      - Liquidation
+  /market/precision:
+    get:
+      consumes:
+      - application/json
+      description: Returns the price precision (decimal places) for a trading symbol
+      parameters:
+      - description: Trading symbol
+        in: query
+        name: symbol
+        required: true
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.PrecisionResponse'
+      summary: Get price precision
+      tags:
+      - Market
+  /ticker:
+    get:
+      consumes:
+      - application/json
+      description: Fetches current prices for all trading symbols with 5-second caching
+      parameters:
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              format: float64
+              type: number
+            type: object
+      summary: Get real-time ticker prices
+      tags:
+      - Market
+  /trades:
+    get:
+      consumes:
+      - application/json
+      description: Returns currently active trades stored in Redis
+      parameters:
+      - description: Filter by symbol
+        in: query
+        name: symbol
+        type: string
+      - description: Filter by side (long/short)
+        in: query
+        name: side
+        type: string
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_asifr_quant-trading_internal_models.Trade'
+            type: array
+      summary: Get active trades
+      tags:
+      - Trades
+  /trades/history:
+    get:
+      consumes:
+      - application/json
+      description: Fetches completed trades with PnL calculations, cached for 60 seconds
+      parameters:
+      - description: Limit number of positions for stats calculation
+        in: query
+        name: count
+        type: integer
+      - default: coindcx
+        description: Exchange name
+        in: query
+        name: exchange
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_asifr_quant-trading_server_dto.TradeHistoryResponse'
+      summary: Get trade history
+      tags:
+      - Trades
+schemes:
+- http
+- https
+securityDefinitions:
+  ApiKeyAuth:
+    in: query
+    name: exchange
+    type: apiKey
+swagger: "2.0"
