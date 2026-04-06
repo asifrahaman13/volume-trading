@@ -32,6 +32,7 @@ import (
 	"github.com/asifr/quant-trading/server/handlers"
 	"github.com/asifr/quant-trading/server/handlers/market"
 	"github.com/asifr/quant-trading/server/routes"
+	ws "github.com/asifr/quant-trading/server/websocket"
 )
 
 // @title Quant Trading API
@@ -205,6 +206,25 @@ func main() {
 	registerPageRoutes(router, docsLoader, staticFiles, tradingProfile)
 	routes.RegisterAPIRoutes(router, controllers)
 
+	// Initialize and start footprint WebSocket handler
+	footprintWS := ws.NewFootprintHandler()
+	if err := footprintWS.Start(); err != nil {
+		srvLog.Error().Err(err).Msg("Failed to start footprint WebSocket handler")
+	} else {
+		// Register WebSocket route for footprint data
+		router.GET("/ws/footprint", footprintWS.HandleWebSocket)
+		srvLog.Info().Msg("🔌 Footprint WebSocket endpoint registered at /ws/footprint")
+	}
+
+	// Initialize and start kline WebSocket handler for real-time candlestick data
+	klineWS := ws.NewKlineHandler()
+	if err := klineWS.Start(); err != nil {
+		srvLog.Error().Err(err).Msg("Failed to start kline WebSocket handler")
+	} else {
+		router.GET("/ws/kline", klineWS.HandleWebSocket)
+		srvLog.Info().Msg("🔌 Kline WebSocket endpoint registered at /ws/kline")
+	}
+
 	// Swagger documentation endpoint
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
@@ -252,6 +272,10 @@ func main() {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+
+		// Stop WebSocket handlers
+		footprintWS.Stop()
+		klineWS.Stop()
 
 		if tp != nil {
 			_ = tp.Shutdown(ctx)

@@ -10,6 +10,7 @@ let showSessions = false;
 let showFootprint = false;
 let showVolumeProfile = false;
 let showCVD = false;
+let showRealtimeBubbles = false;
 let sessionSeriesList = [];
 let footprintOverlay = null;
 let binanceFootprintData = [];
@@ -18,6 +19,10 @@ let cvdData = [];
 // Auto-refresh state
 let autoRefreshInterval = null;
 let lastCandleTime = 0;
+
+// WebSocket for real-time kline updates
+let klineWS = null;
+let useWebSocketKline = true; // Enable WebSocket-based updates
 
 // Historical data loading state
 let isLoadingHistory = false;
@@ -84,6 +89,23 @@ function toggleOverlay(type) {
             loadCVDData();
         } else {
             clearCVDSeries();
+        }
+        return; // Don't reload chart
+    } else if (type === 'realtime-bubbles') {
+        showRealtimeBubbles = !showRealtimeBubbles;
+        const btn = document.getElementById('toggle-realtime-bubbles');
+        if (btn) btn.classList.toggle('active', showRealtimeBubbles);
+        
+        if (showRealtimeBubbles) {
+            // Start real-time footprint bubbles
+            if (typeof startRealtimeFootprint === 'function') {
+                startRealtimeFootprint();
+            }
+        } else {
+            // Stop real-time footprint bubbles
+            if (typeof stopRealtimeFootprint === 'function') {
+                stopRealtimeFootprint();
+            }
         }
         return; // Don't reload chart
     }
@@ -554,10 +576,144 @@ function getUrlSymbol() {
 document.getElementById('symbol').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
 document.getElementById('timeframe').addEventListener('change', () => { loadChart(); restartAutoRefresh(); });
 
-// Start auto-refresh
+// Connect to kline WebSocket for real-time updates
+function connectKlineWS() {
+    if (klineWS) {
+        klineWS.close();
+        klineWS = null;
+    }
+    
+    if (!useWebSocketKline) return;
+    
+    const symbol = document.getElementById('symbol').value.toUpperCase();
+    const timeframe = document.getElementById('timeframe').value;
+    
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${wsProtocol}//${window.location.host}/ws/kline?symbol=${symbol}&timeframe=${timeframe}`;
+    
+    console.log('Connecting to kline WebSocket:', wsUrl);
+    
+    klineWS = new WebSocket(wsUrl);
+    
+    klineWS.onopen = () => {
+        console.log('✅ Kline WebSocket connected for', symbol, timeframe);
+        // Update status
+        const statusDot = document.getElementById('connection-status');
+        const statusText = document.getElementById('status-text');
+        if (statusDot) statusDot.style.background = '#22c55e';
+        if (statusText) statusText.textContent = 'Live';
+    };
+    
+    klineWS.onmessage = (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'kline' && data.kline) {
+                handleKlineUpdate(data.kline);
+            }
+        } catch (err) {
+            console.error('Failed to parse kline message:', err);
+        }
+    };
+    
+    klineWS.onclose = () => {
+        console.log('Kline WebSocket closed');
+        const statusDot = document.getElementById('connection-status');
+        const statusText = document.getElementById('status-text');
+        if (statusDot) statusDot.style.background = '#f59e0b';
+        if (statusText) statusText.textContent = 'Reconnecting...';
+        
+        // Reconnect after delay
+        setTimeout(() => {
+            if (useWebSocketKline) {
+                connectKlineWS();
+            }
+        }, 3000);
+    };
+    
+    klineWS.onerror = (err) => {
+        console.error('Kline WebSocket error:', err);
+    };
+}
+
+// Disconnect kline WebSocket
+function disconnectKlineWS() {
+    if (klineWS) {
+        klineWS.close();
+        klineWS = null;
+    }
+}
+
+// Handle real-time kline update from WebSocket
+function handleKlineUpdate(kline) {
+    if (!candleSeries || !volumeSeries) return;
+    
+    const candle = {
+        time: kline.time,
+        open: kline.open,
+        high: kline.high,
+        low: kline.low,
+        close: kline.close,
+        volume: kline.volume
+    };
+    
+    // Check if this is an update to existing candle or a new candle
+    if (candle.time === lastCandleTime) {
+        // Update existing candle
+        candleSeries.update(candle);
+        volumeSeries.update({
+            time: candle.time,
+            value: candle.volume,
+            color: candle.close >= candle.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+        });
+        
+        // Update in allCandles
+        if (allCandles.length > 0) {
+            allCandles[allCandles.length - 1] = candle;
+        }
+    } else if (candle.time > lastCandleTime) {
+        // New candle
+        lastCandleTime = candle.time;
+        
+        // Add to allCandles
+        allCandles.push(candle);
+        
+        // Update chart
+        candleSeries.update(candle);
+        volumeSeries.update({
+            time: candle.time,
+            value: candle.volume,
+            color: candle.close >= candle.open ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+        });
+        
+        console.log('New candle:', new Date(candle.time * 1000).toLocaleTimeString(), 'close:', candle.close);
+    }
+    
+    // Update price info
+    updatePriceInfo(candle);
+}
+
+// Update price info display
+function updatePriceInfo(candle) {
+    const priceInfo = document.getElementById('price-info');
+    if (priceInfo && candle) {
+        const change = candle.close - candle.open;
+        const changePercent = (change / candle.open * 100).toFixed(2);
+        const color = change >= 0 ? '#22c55e' : '#ef4444';
+        priceInfo.innerHTML = `<span style="color:${color}">${candle.close.toFixed(2)} (${change >= 0 ? '+' : ''}${changePercent}%)</span>`;
+    }
+}
+
+// Start auto-refresh (now uses WebSocket primarily)
 function startAutoRefresh() {
     stopAutoRefresh();
-    autoRefreshInterval = setInterval(updateCandles, 2000); // 2 seconds
+    
+    if (useWebSocketKline) {
+        // Use WebSocket for real-time updates
+        connectKlineWS();
+    } else {
+        // Fallback to REST polling
+        autoRefreshInterval = setInterval(updateCandles, 2000);
+    }
 }
 
 // Stop auto-refresh
@@ -566,10 +722,12 @@ function stopAutoRefresh() {
         clearInterval(autoRefreshInterval);
         autoRefreshInterval = null;
     }
+    disconnectKlineWS();
 }
 
 // Restart auto-refresh (when symbol/timeframe changes)
 function restartAutoRefresh() {
+    stopAutoRefresh();
     startAutoRefresh();
 }
 

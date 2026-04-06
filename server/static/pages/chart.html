@@ -69,6 +69,10 @@
                                 <span class="indicator" style="background: #a855f7;"></span>
                                 Footprint
                             </button>
+                            <button class="toggle-btn" id="toggle-realtime-bubbles" onclick="toggleOverlay('realtime-bubbles')">
+                                <span class="indicator" style="background: #f97316;"></span>
+                                Live Bubbles
+                            </button>
                             <button class="toggle-btn active" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
                                 <span class="indicator blue"></span>
                                 Watchlist
@@ -150,6 +154,7 @@
 
     <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
     <script src="/static/js/exchange.js"></script>
+    <script src="/static/js/footprint-bubbles.js"></script>
     <script src="/static/js/chart.js"></script>
 </body>
 </html>

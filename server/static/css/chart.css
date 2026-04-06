@@ -350,3 +350,66 @@
     color: #ef4444;
     font-weight: 600;
 }
+
+/* Real-time Footprint Bubbles */
+#footprint-bubble-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 100;
+}
+
+.bubble-legend {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 8px 12px;
+    z-index: 101;
+}
+
+.bubble-legend-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+    margin-bottom: 6px;
+}
+
+.bubble-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    color: #ccc;
+    margin: 4px 0;
+}
+
+.bubble-legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+
+.bubble-legend-dot.buy {
+    background: #22c55e;
+}
+
+.bubble-legend-dot.sell {
+    background: #ef4444;
+}
+
+/* Live Bubbles toggle button active state */
+#toggle-realtime-bubbles.active {
+    background: rgba(249, 115, 22, 0.2);
+    border-color: #f97316;
+}
+
+#toggle-realtime-bubbles.active .indicator {
+    background: #f97316;
+    box-shadow: 0 0 8px #f97316;
+}
