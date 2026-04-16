@@ -216,15 +216,6 @@ func main() {
 		srvLog.Info().Msg("🔌 Footprint WebSocket endpoint registered at /ws/footprint")
 	}
 
-	// Initialize and start kline WebSocket handler for real-time candlestick data
-	klineWS := ws.NewKlineHandler()
-	if err := klineWS.Start(); err != nil {
-		srvLog.Error().Err(err).Msg("Failed to start kline WebSocket handler")
-	} else {
-		router.GET("/ws/kline", klineWS.HandleWebSocket)
-		srvLog.Info().Msg("🔌 Kline WebSocket endpoint registered at /ws/kline")
-	}
-
 	// Swagger documentation endpoint
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
@@ -275,7 +266,6 @@ func main() {
 
 		// Stop WebSocket handlers
 		footprintWS.Stop()
-		klineWS.Stop()
 
 		if tp != nil {
 			_ = tp.Shutdown(ctx)

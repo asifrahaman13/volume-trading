@@ -447,8 +447,10 @@ type StrategyExecutionConfig struct {
 	LiquiditySwingRetracementEnabled bool    `yaml:"liquidity_swing_retracement_enabled"`
 	LiquiditySwingRetracementPct     float64 `yaml:"liquidity_swing_retracement_pct"`
 
-	// Orderflow Confirmation Algorithms
-	// Uses Binance aggTrade data to confirm trade setups
+	// Candle/volume breakout confirmation used by watchlist for direct execution.
+	CandleVolumeSignal CandleVolumeSignalConfig `yaml:"candle_volume_signal"`
+
+	// Legacy orderflow config retained so deprecated packages still compile.
 	Orderflow OrderflowConfig `yaml:"orderflow"`
 
 	// Price Movement Validation
@@ -460,6 +462,15 @@ type StrategyExecutionConfig struct {
 	SLBufferPercent     float64               `yaml:"sl_buffer_percent"`     // Buffer for SL calculation in pattern detection
 	WatchlistTTLSeconds int                   `yaml:"watchlist_ttl_seconds"` // Watchlist entry expiry (choch_max_age_candles × choch_timeframe)
 	APIRateLimiting     APIRateLimitingConfig `yaml:"api_rate_limiting"`
+}
+
+// CandleVolumeSignalConfig holds configuration for direct candle/volume signals.
+type CandleVolumeSignalConfig struct {
+	Enabled                bool    `yaml:"enabled"`
+	VolumeAvgPeriod        int     `yaml:"volume_avg_period"`
+	ATRPeriod              int     `yaml:"atr_period"`
+	ATRMultiplierThreshold float64 `yaml:"atr_multiplier_threshold"`
+	VolumeMultiplierMin    float64 `yaml:"volume_multiplier_min"`
 }
 
 // APIRateLimitingConfig holds API request throttling settings.

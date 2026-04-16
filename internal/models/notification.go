@@ -49,20 +49,15 @@ type TradeNotification struct {
 	LiquidityTarget     float64 `json:"liquidity_target,omitempty"`
 	LiquidityTargetType string  `json:"liquidity_target_type,omitempty"`
 
-	// Orderflow signals
-	Signals        []string `json:"signals,omitempty"`
-	OrderflowScore float64  `json:"orderflow_score,omitempty"`
-
-	// Detailed orderflow metrics
-	BuyVolume        float64  `json:"buy_volume,omitempty"`        // Total buy volume
-	SellVolume       float64  `json:"sell_volume,omitempty"`       // Total sell volume
-	Delta            float64  `json:"delta,omitempty"`             // Buy - Sell
-	ImbalanceCount   int      `json:"imbalance_count,omitempty"`   // Number of imbalances
-	ImbalanceRatio   float64  `json:"imbalance_ratio,omitempty"`   // Avg imbalance ratio
-	AbsorptionLevel  float64  `json:"absorption_level,omitempty"`  // Absorption price level
-	VPLevelType      string   `json:"vp_level_type,omitempty"`     // POC, VAH, VAL, HVN, LVN
-	Confirmation     string   `json:"confirmation,omitempty"`      // Price action confirmation
-	AlgorithmDetails []string `json:"algorithm_details,omitempty"` // Detailed algorithm descriptions
+	// Candle/volume signal metrics
+	VPLevelType      string  `json:"vp_level_type,omitempty"`     // VAH or VAL
+	Confirmation     string  `json:"confirmation,omitempty"`      // Human-readable trigger summary
+	CandleRange      float64 `json:"candle_range,omitempty"`      // Signal candle range
+	CandleVolume     float64 `json:"candle_volume,omitempty"`     // Signal candle volume
+	AverageVolume    float64 `json:"average_volume,omitempty"`    // Average volume lookback
+	VolumeMultiplier float64 `json:"volume_multiplier,omitempty"` // Candle volume / average volume
+	ATR              float64 `json:"atr,omitempty"`               // ATR used for validation
+	ATRMultiplier    float64 `json:"atr_multiplier,omitempty"`    // Candle range / ATR
 
 	// Chart URLs (for reference, actual screenshots captured separately)
 	HTFChartURL       string `json:"htf_chart_url,omitempty"`

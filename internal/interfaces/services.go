@@ -56,19 +56,6 @@ type ExecutionService interface {
 }
 
 // =============================================================================
-// Orderflow Service Interface
-// =============================================================================
-
-// OrderflowService defines the contract for orderflow monitoring service.
-type OrderflowService interface {
-	// Run runs the orderflow service continuously.
-	Run(ctx context.Context, intervalSeconds int) error
-
-	// Close closes all connections.
-	Close() error
-}
-
-// =============================================================================
 // Order Manager Service Interface
 // =============================================================================
 
@@ -211,9 +198,6 @@ type StopLossCalculator interface {
 type SignalPublisher interface {
 	// PublishTrade publishes a trade signal to Redis.
 	PublishTrade(ctx context.Context, symbol string, trade *models.WatchlistCacheData, signals []string, score float64) error
-
-	// PublishSymbolsForOrderflow publishes symbols for orderflow monitoring.
-	PublishSymbolsForOrderflow(ctx context.Context, symbols map[string]string) error
 }
 
 // =============================================================================

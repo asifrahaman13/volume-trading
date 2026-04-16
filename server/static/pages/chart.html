@@ -57,21 +57,9 @@
                                 <span class="indicator" style="background: #8b5cf6;"></span>
                                 Volume Profile
                             </button>
-                            <button class="toggle-btn" id="toggle-cvd" onclick="toggleOverlay('cvd')">
-                                <span class="indicator" style="background: #f59e0b;"></span>
-                                CVD
-                            </button>
                             <button class="toggle-btn" id="toggle-sessions" onclick="toggleOverlay('sessions')">
                                 <span class="indicator" style="background: #60a5fa;"></span>
                                 Sessions
-                            </button>
-                            <button class="toggle-btn" id="toggle-footprint" onclick="toggleOverlay('footprint')">
-                                <span class="indicator" style="background: #a855f7;"></span>
-                                Footprint
-                            </button>
-                            <button class="toggle-btn" id="toggle-realtime-bubbles" onclick="toggleOverlay('realtime-bubbles')">
-                                <span class="indicator" style="background: #f97316;"></span>
-                                Live Bubbles
                             </button>
                             <button class="toggle-btn active" id="toggle-watchlist" onclick="toggleOverlay('watchlist')">
                                 <span class="indicator blue"></span>
@@ -137,10 +125,6 @@
                             <div class="legend-color" style="background: rgba(239, 68, 68, 0.4); border: 2px solid #ef4444; width: 12px; height: 10px;"></div>
                             <span>Bearish OB Zone</span>
                         </div>
-                        <div class="legend-item" id="legend-cvd" style="display: none;">
-                            <div class="legend-color" style="background: #f59e0b; width: 12px; height: 3px;"></div>
-                            <span>CVD (Cumulative Volume Delta)</span>
-                        </div>
                     </div>
                 </div>
 
@@ -154,7 +138,6 @@
 
     <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
     <script src="/static/js/exchange.js"></script>
-    <script src="/static/js/footprint-bubbles.js"></script>
     <script src="/static/js/chart.js"></script>
 </body>
 </html>

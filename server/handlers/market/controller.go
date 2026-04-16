@@ -271,9 +271,8 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 	for _, vp := range vpData {
 		entry := ""
 		if wd, ok := watchlistData[vp.Symbol]; ok {
-			// Check for orderflow signals
-			if wd.Orderflow != nil {
-				entry = models.EntryZoneTypeOrderflow
+			if wd.CandleSignal != nil {
+				entry = models.EntryZoneTypeCandleVolume
 			}
 		}
 
@@ -289,7 +288,7 @@ func (c *Controller) AllLiquidation(w http.ResponseWriter, r *http.Request) {
 
 // Watchlist fetches watchlist data for chart overlay.
 // @Summary Get watchlist data for a symbol
-// @Description Fetches orderflow signals for a symbol
+// @Description Fetches watchlist execution signals for a symbol
 // @Tags Chart
 // @Accept json
 // @Produce json
@@ -1039,12 +1038,19 @@ func (c *Controller) AllVolumeProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get the watchlist symbols (symbols at key VP levels being monitored for orderflow)
-	watchlistKey := c.redis.BuildKey(c.exchangeName, "orderflow", "symbols")
-	watchlistData, _ := c.redis.Get(ctx, watchlistKey)
+	// Get current watchlist signals from Redis.
+	watchlistPattern := c.redis.BuildKey(c.exchangeName, "watchlist", "*")
+	watchlistKeys, _ := c.redis.Keys(ctx, watchlistPattern)
 	watchlistSymbols := make(map[string]string) // symbol -> vpLevelType
-	if watchlistData != "" {
-		json.Unmarshal([]byte(watchlistData), &watchlistSymbols)
+	for _, key := range watchlistKeys {
+		data, err := c.redis.Get(ctx, key)
+		if err != nil || data == "" {
+			continue
+		}
+		var watch models.WatchlistCacheData
+		if json.Unmarshal([]byte(data), &watch) == nil && watch.CandleSignal != nil {
+			watchlistSymbols[watch.Symbol] = watch.MarketStructure
+		}
 	}
 
 	var results []models.VolumeProfileWithWatchlist

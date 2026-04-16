@@ -247,29 +247,29 @@ func (s *Service) formatTradeMessage(trade models.TradeNotification) string {
 	sb.WriteString(fmt.Sprintf("├ Risk: <code>$%.2f</code>\n", trade.RiskAmountUSDT))
 	sb.WriteString(fmt.Sprintf("└ Target: <code>$%.2f</code>\n\n", trade.PotentialProfit))
 
-	// Orderflow signals section (if present)
-	if len(trade.Signals) > 0 {
-		sb.WriteString("<b>📊 Orderflow Analysis</b>\n")
-		sb.WriteString(fmt.Sprintf("├ Algorithms: <code>%s</code>\n", strings.Join(trade.Signals, ", ")))
-		sb.WriteString(fmt.Sprintf("├ Score: <code>%.2f</code>\n", trade.OrderflowScore))
-
-		// Volume data
-		if trade.BuyVolume > 0 || trade.SellVolume > 0 {
-			sb.WriteString(fmt.Sprintf("├ Buy Vol: <code>%.0f</code>\n", trade.BuyVolume))
-			sb.WriteString(fmt.Sprintf("├ Sell Vol: <code>%.0f</code>\n", trade.SellVolume))
-			sb.WriteString(fmt.Sprintf("├ Delta: <code>%.0f</code>\n", trade.Delta))
+	// Candle/volume signal section (if present)
+	if trade.CandleVolume > 0 || trade.ATR > 0 || trade.Confirmation != "" {
+		sb.WriteString("<b>📊 Signal</b>\n")
+		if trade.CandleVolume > 0 {
+			sb.WriteString(fmt.Sprintf("├ Candle Vol: <code>%.0f</code>\n", trade.CandleVolume))
 		}
-
-		// Imbalance data
-		if trade.ImbalanceCount > 0 {
-			sb.WriteString(fmt.Sprintf("├ Imbalances: <code>%d</code> (ratio: %.2f)\n", trade.ImbalanceCount, trade.ImbalanceRatio))
+		if trade.AverageVolume > 0 {
+			sb.WriteString(fmt.Sprintf("├ Avg Vol: <code>%.0f</code>\n", trade.AverageVolume))
 		}
-
-		// Confirmation
+		if trade.VolumeMultiplier > 0 {
+			sb.WriteString(fmt.Sprintf("├ Vol Mult: <code>%.2fx</code>\n", trade.VolumeMultiplier))
+		}
+		if trade.CandleRange > 0 {
+			sb.WriteString(fmt.Sprintf("├ Candle Range: <code>%.6f</code>\n", trade.CandleRange))
+		}
+		if trade.ATR > 0 {
+			sb.WriteString(fmt.Sprintf("├ ATR: <code>%.6f</code>\n", trade.ATR))
+		}
+		if trade.ATRMultiplier > 0 {
+			sb.WriteString(fmt.Sprintf("├ Range/ATR: <code>%.2fx</code>\n", trade.ATRMultiplier))
+		}
 		if trade.Confirmation != "" {
 			sb.WriteString(fmt.Sprintf("└ Confirmation: %s\n", trade.Confirmation))
-		} else {
-			sb.WriteString("└ Confirmation: Price Action\n")
 		}
 		sb.WriteString("\n")
 	}

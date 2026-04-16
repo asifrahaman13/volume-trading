@@ -156,14 +156,14 @@ type Signal struct {
 // Watchlist Cache Data (for service_watcher)
 // ============================================
 
-// WatchlistCacheData represents a symbol on the watchlist with orderflow signals.
-// Published by service_watchlist, consumed by service_watcher.
+// WatchlistCacheData represents a symbol on the watchlist with a direct execution signal.
+// Published by service_watchlist, consumed by service_execution.
 type WatchlistCacheData struct {
 	Symbol           string                     `json:"symbol"`
 	Direction        string                     `json:"direction"`        // "long" or "short"
-	MarketStructure  string                     `json:"market_structure"` // "bullish", "bearish", "ranged"
+	MarketStructure  string                     `json:"market_structure"` // VP level / session context
 	Zone             WatchlistZoneData          `json:"zone"`             // VP-based zone
-	Orderflow        *WatchlistOrderflowData    `json:"orderflow,omitempty"`
+	CandleSignal     *WatchlistCandleSignalData `json:"candle_signal,omitempty"`
 	LiquidityTargets *LiquidityTargetsCacheData `json:"liquidity_targets,omitempty"` // TP targets
 	Timestamp        string                     `json:"timestamp"`
 	ExpiresAt        string                     `json:"expires_at"`                   // When this watchlist entry expires
@@ -179,28 +179,28 @@ type WatchlistZoneData struct {
 	ZoneIdx int     `json:"zone_idx"` // Zone index
 }
 
-// WatchlistOrderflowData represents orderflow confirmation data.
-type WatchlistOrderflowData struct {
-	Signals     []string `json:"signals"`   // Names of triggered algorithms
-	Score       float64  `json:"score"`     // Combined score
-	Direction   string   `json:"direction"` // "long" or "short"
-	EntryPrice  float64  `json:"entry_price"`
-	StopLoss    float64  `json:"stop_loss"`
-	PatternName string   `json:"pattern_name"` // Display name
-
-	// Detailed orderflow metrics
-	Timestamp       string  `json:"timestamp"`        // When signal was detected
-	BuyVolume       float64 `json:"buy_volume"`       // Total buy volume in candle
-	SellVolume      float64 `json:"sell_volume"`      // Total sell volume in candle
-	Delta           float64 `json:"delta"`            // Buy - Sell volume
-	ImbalanceCount  int     `json:"imbalance_count"`  // Number of imbalances detected
-	ImbalanceRatio  float64 `json:"imbalance_ratio"`  // Avg imbalance ratio
-	AbsorptionLevel float64 `json:"absorption_level"` // Price level of absorption
-	VPLevelType     string  `json:"vp_level_type"`    // POC, VAH, VAL, HVN, LVN
-	Confirmation    string  `json:"confirmation"`     // Price action confirmation type
-
-	// Algorithm-specific details (descriptions from each triggered algorithm)
-	AlgorithmDetails []string `json:"algorithm_details,omitempty"` // Detailed descriptions
+// WatchlistCandleSignalData represents a candle/volume breakout signal.
+type WatchlistCandleSignalData struct {
+	SignalType         string  `json:"signal_type"` // "candle_volume"
+	Direction          string  `json:"direction"`   // "long" or "short"
+	EntryPrice         float64 `json:"entry_price"`
+	TriggerLevel       float64 `json:"trigger_level"`
+	VPLevelType        string  `json:"vp_level_type"` // VAH or VAL
+	Timestamp          string  `json:"timestamp"`
+	CandleOpen         float64 `json:"candle_open"`
+	CandleHigh         float64 `json:"candle_high"`
+	CandleLow          float64 `json:"candle_low"`
+	CandleClose        float64 `json:"candle_close"`
+	CandleRange        float64 `json:"candle_range"`
+	CandleVolume       float64 `json:"candle_volume"`
+	AverageVolume      float64 `json:"average_volume"`
+	VolumeMultiplier   float64 `json:"volume_multiplier"`
+	ATR                float64 `json:"atr"`
+	ATRMultiplier      float64 `json:"atr_multiplier"`
+	VolumeLookback     int     `json:"volume_lookback"`
+	ATRPeriod          int     `json:"atr_period"`
+	CrossedValueArea   bool    `json:"crossed_value_area"`
+	ConfirmationReason string  `json:"confirmation_reason"`
 }
 
 // =============================================================================

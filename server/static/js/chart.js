@@ -22,7 +22,7 @@ let lastCandleTime = 0;
 
 // WebSocket for real-time kline updates
 let klineWS = null;
-let useWebSocketKline = true; // Enable WebSocket-based updates
+let useWebSocketKline = false; // Disabled: chart uses REST polling only
 
 // Historical data loading state
 let isLoadingHistory = false;
@@ -246,11 +246,11 @@ function updateInfoPanel(watchData, symbol) {
         priceContext.textContent = watchData.price_relative_to_va || '--';
     }
     
-    // Algorithm badge for orderflow signals
+    // Signal badge for direct execution signals
     const algoBadge = document.getElementById('info-algorithm');
-    if (watchData.orderflow && watchData.orderflow.signals && watchData.orderflow.signals.length > 0) {
+    if (watchData.candle_signal) {
         algoBadge.style.display = 'inline-block';
-        algoBadge.textContent = watchData.orderflow.signals[0];
+        algoBadge.textContent = 'Candle Volume';
         algoBadge.className = 'info-badge';
     } else {
         algoBadge.style.display = 'none';

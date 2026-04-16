@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
+	"github.com/asifr/quant-trading/internal/core"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -54,6 +56,8 @@ type ExecutionConfig struct {
 
 	// DryRun mode - only log stats without making Binance API calls
 	DryRun bool
+
+	CandleVolumeSignal config.CandleVolumeSignalConfig
 }
 
 // Service is the Watchlist Service.
@@ -69,6 +73,17 @@ type Service struct {
 	rateLimiter          *rate.Limiter // API rate limiter shared across all goroutines
 	positionLimitChecker *common.PositionLimitChecker
 	analysisCycleLock    *common.AnalysisCycleLock
+}
+
+type publishedSignalLog struct {
+	Symbol      string
+	Level       string
+	SignalType  string
+	Direction   string
+	Entry       float64
+	LevelPrice  float64
+	RangeATR    float64
+	VolumeMulti float64
 }
 
 // Compile-time interface verification
@@ -129,6 +144,7 @@ func NewServiceForExchange(
 		APIRateLimiting:         strategyCfg.APIRateLimiting,
 		MaxWorkers:              strategyCfg.MaxWorkers,
 		DryRun:                  strategyCfg.DryRun,
+		CandleVolumeSignal:      strategyCfg.CandleVolumeSignal,
 	}
 
 	// Initialize API rate limiter if enabled
@@ -316,38 +332,6 @@ func (s *Service) getActiveSymbolsWithData(ctx context.Context) map[string]*mode
 		Int("at_LVN_TOP", levelCounts[models.VPLevelLVNTop]).
 		Int("at_LVN_BOT", levelCounts[models.VPLevelLVNBot]).
 		Msg("🎯 Symbols filtered for orderflow")
-
-	// Print table of symbols at key levels (always show, not just DryRun)
-	if len(symbolsAtKeyLevels) > 0 {
-		s.logger.Info().Msg("")
-		s.logger.Info().Msg("┌──────────────────┬──────────┬──────────────┬──────────────┬──────────┐")
-		s.logger.Info().Msg("│ Symbol           │ Level    │ Price        │ Level Price  │ Dist %   │")
-		s.logger.Info().Msg("├──────────────────┼──────────┼──────────────┼──────────────┼──────────┤")
-
-		// Sort symbols by base level type for better readability (using constants)
-		for _, baseLevel := range models.VPBaseLevels {
-			for _, symbol := range symbolsAtKeyLevels {
-				symbolLevel := symbolLevelMap[symbol]
-				// Match if the symbol's level ends with the base level (handles session prefixes like NY_VAH)
-				if models.GetBaseVPLevel(symbolLevel) == baseLevel {
-					price := symbolPriceMap[symbol]
-					levelPrice := symbolLevelPriceMap[symbol]
-					dist := symbolDistMap[symbol]
-
-					// Format price based on magnitude
-					priceStr := s.formatPrice(price)
-					levelPriceStr := s.formatPrice(levelPrice)
-					distStr := fmt.Sprintf("%+.2f%%", dist)
-
-					s.logger.Info().Msgf("│ %-16s │ %-8s │ %12s │ %12s │ %8s │", symbol, symbolLevel, priceStr, levelPriceStr, distStr)
-				}
-			}
-		}
-
-		s.logger.Info().Msg("└──────────────────┴──────────┴──────────────┴──────────────┴──────────┘")
-		s.logger.Info().Msgf("Total: %d symbols at key levels", len(symbolsAtKeyLevels))
-		s.logger.Info().Msg("")
-	}
 
 	return activeSymbols
 }
@@ -537,7 +521,7 @@ func abs(x float64) float64 {
 }
 
 // RunAnalysisCycle runs one complete analysis cycle.
-// Identifies symbols at key VP levels and publishes them to Redis for the Orderflow Service.
+// It identifies direct candle/volume signals at session VAH/VAL levels and publishes them for execution.
 func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 	startTime := time.Now()
 	cycleID := startTime.Unix()
@@ -573,73 +557,268 @@ func (s *Service) RunAnalysisCycle(ctx context.Context) error {
 		return nil
 	}
 
-	// Fetch ALL ticker prices in a single API call
-	allPrices, err := s.api.GetAllTickers(ctx)
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to fetch batch ticker prices")
-		return fmt.Errorf("failed to fetch batch ticker prices: %w", err)
-	}
-	s.logger.Info().Int("tickers_fetched", len(allPrices)).Msg("📊 Batch ticker prices fetched")
-
 	// Get active symbols WITH their zone data
 	activeSymbolsData := s.getActiveSymbolsWithData(ctx)
 	s.logger.Info().Int("symbols_with_zones", len(activeSymbolsData)).Msg("🎯 Active symbols")
 	span.SetAttributes(attribute.Int("symbols.active", len(activeSymbolsData)))
 
-	// Build list of symbols at key VP levels for orderflow monitoring
-	symbolsAtKeyLevels := make(map[string]string) // symbol -> vpLevelType
+	signalsPublished := 0
+	var publishedSignals []publishedSignalLog
 	for symbol, zoneData := range activeSymbolsData {
-		if zoneData != nil && zoneData.AtKeyLevel && zoneData.VPLevelType != "" {
-			symbolsAtKeyLevels[symbol] = zoneData.VPLevelType
+		if zoneData == nil || !zoneData.AtKeyLevel || zoneData.VPLevelType == "" {
+			continue
 		}
+
+		vpData, err := s.getLatestVolumeProfile(ctx, symbol)
+		if err != nil || vpData == nil {
+			continue
+		}
+
+		signal, err := s.buildCandleVolumeSignal(ctx, symbol, zoneData, vpData)
+		if err != nil {
+			s.logger.Debug().Err(err).Str("symbol", symbol).Msg("Signal evaluation skipped")
+			continue
+		}
+		if signal == nil {
+			continue
+		}
+
+		if err := s.publishSignal(ctx, signal); err != nil {
+			s.logger.Error().Err(err).Str("symbol", symbol).Msg("Failed to publish watchlist signal")
+			continue
+		}
+		signalsPublished++
+		publishedSignals = append(publishedSignals, publishedSignalLog{
+			Symbol:      signal.Symbol,
+			Level:       signal.MarketStructure,
+			SignalType:  signal.CandleSignal.SignalType,
+			Direction:   signal.Direction,
+			Entry:       signal.CandleSignal.EntryPrice,
+			LevelPrice:  signal.CandleSignal.TriggerLevel,
+			RangeATR:    signal.CandleSignal.ATRMultiplier,
+			VolumeMulti: signal.CandleSignal.VolumeMultiplier,
+		})
 	}
 
-	// Publish symbols to Redis for Orderflow Service
-	if err := s.publishSymbolsForOrderflow(ctx, symbolsAtKeyLevels); err != nil {
-		s.logger.Error().Err(err).Msg("Failed to publish symbols for orderflow")
-	}
+	s.logPublishedSignalsTable(publishedSignals)
 
 	cycleTime := time.Since(startTime)
 	s.logger.Info().
 		Int("total_symbols_with_vp", len(activeSymbolsData)).
-		Int("symbols_at_key_levels", len(symbolsAtKeyLevels)).
+		Int("signals_published", signalsPublished).
 		Str("duration", cycleTime.String()).
-		Msg("✅ Cycle completed - symbols published for orderflow")
+		Msg("✅ Cycle completed - direct watchlist signals published")
 
 	s.logCycleComplete(cycleID, cycleTime, len(activeSymbolsData))
 	return nil
 }
 
-// publishSymbolsForOrderflow publishes symbols at key VP levels to Redis.
-// The Orderflow Service subscribes to this data to manage WebSocket connections.
-func (s *Service) publishSymbolsForOrderflow(ctx context.Context, symbols map[string]string) error {
-	// Structure: { "symbol": "vpLevelType", ... }
-	data, err := json.Marshal(symbols)
+func (s *Service) logPublishedSignalsTable(signals []publishedSignalLog) {
+	if len(signals) == 0 {
+		s.logger.Info().Msg("No breakout signals published in this cycle")
+		return
+	}
+
+	s.logger.Info().Msg("")
+	s.logger.Info().Msg("┌──────────────────┬──────────────┬────────────────┬─────────┬──────────────┬──────────────┬──────────┬──────────┐")
+	s.logger.Info().Msg("│ Symbol           │ Level        │ Signal Type    │ Side    │ Entry        │ Level Price  │ ATR x    │ Vol x    │")
+	s.logger.Info().Msg("├──────────────────┼──────────────┼────────────────┼─────────┼──────────────┼──────────────┼──────────┼──────────┤")
+	for _, sig := range signals {
+		s.logger.Info().Msgf(
+			"│ %-16s │ %-12s │ %-14s │ %-7s │ %12s │ %12s │ %8.2f │ %8.2f │",
+			sig.Symbol,
+			sig.Level,
+			sig.SignalType,
+			sig.Direction,
+			s.formatPrice(sig.Entry),
+			s.formatPrice(sig.LevelPrice),
+			sig.RangeATR,
+			sig.VolumeMulti,
+		)
+	}
+	s.logger.Info().Msg("└──────────────────┴──────────────┴────────────────┴─────────┴──────────────┴──────────────┴──────────┴──────────┘")
+	s.logger.Info().Msgf("Total published signals: %d", len(signals))
+	s.logger.Info().Msg("")
+}
+
+func (s *Service) buildCandleVolumeSignal(
+	ctx context.Context,
+	symbol string,
+	zoneData *models.LiquidationCacheDataFull,
+	vpData *models.VolumeProfileCacheData,
+) (*models.WatchlistCacheData, error) {
+	cfg := s.config.CandleVolumeSignal
+	if !cfg.Enabled {
+		return nil, nil
+	}
+
+	volumeLookback := cfg.VolumeAvgPeriod
+	if volumeLookback <= 0 {
+		volumeLookback = 20
+	}
+	atrPeriod := cfg.ATRPeriod
+	if atrPeriod <= 0 {
+		atrPeriod = 14
+	}
+	atrThreshold := cfg.ATRMultiplierThreshold
+	if atrThreshold <= 0 {
+		atrThreshold = 1.5
+	}
+	volumeThreshold := cfg.VolumeMultiplierMin
+	if volumeThreshold <= 0 {
+		volumeThreshold = 1.3
+	}
+
+	limit := int(math.Max(float64(volumeLookback), float64(atrPeriod))) + 2
+	candles, err := s.api.GetKlines(ctx, symbol, s.config.Timeframe, limit, true)
 	if err != nil {
-		return fmt.Errorf("marshal symbols: %w", err)
+		return nil, err
+	}
+	if len(candles) < 2 {
+		return nil, nil
 	}
 
-	// Store in Redis with TTL (slightly longer than cycle interval)
-	ttl := time.Duration(s.config.AnalysisIntervalSeconds*2) * time.Second
-	if ttl < 5*time.Minute {
-		ttl = 5 * time.Minute
+	signalCandle := candles[len(candles)-1]
+	history := candles[:len(candles)-1]
+	if len(history) < volumeLookback {
+		return nil, nil
 	}
 
-	key := s.redis.BuildKey("orderflow", "symbols")
-	if err := s.redis.Set(ctx, key, string(data), ttl); err != nil {
-		return fmt.Errorf("set redis: %w", err)
+	atrSeries := core.CalculateATR(candles, atrPeriod)
+	if len(atrSeries) < 2 {
+		return nil, nil
+	}
+	atrValue := atrSeries[len(atrSeries)-2]
+	if atrValue <= 0 {
+		return nil, nil
 	}
 
-	// Also publish to channel for real-time notification
-	pubKey := s.redis.BuildKey("orderflow", "symbols:update")
-	if err := s.redis.Publish(ctx, pubKey, string(data)); err != nil {
-		s.logger.Debug().Err(err).Msg("Failed to publish to channel")
+	avgVolume := 0.0
+	volumeWindow := history[len(history)-volumeLookback:]
+	for _, candle := range volumeWindow {
+		avgVolume += candle.Volume
+	}
+	avgVolume /= float64(len(volumeWindow))
+	if avgVolume <= 0 {
+		return nil, nil
+	}
+
+	candleRange := signalCandle.Range()
+	rangeATRMult := candleRange / atrValue
+	volumeMult := signalCandle.Volume / avgVolume
+
+	if rangeATRMult < atrThreshold || volumeMult < volumeThreshold {
+		return nil, nil
+	}
+
+	vpLevelType := models.GetBaseVPLevel(zoneData.VPLevelType)
+	var (
+		direction    string
+		triggerLevel float64
+		zoneType     string
+		levelName    string
+	)
+
+	switch {
+	case vpLevelType == models.VPLevelVAH &&
+		signalCandle.IsBullish() &&
+		signalCandle.Open <= vpData.VAH &&
+		signalCandle.Close > vpData.VAH:
+		direction = models.TradeSideLong
+		triggerLevel = vpData.VAH
+		zoneType = models.ZoneTypeResistance
+		levelName = models.VPLevelVAH
+	case vpLevelType == models.VPLevelVAL &&
+		signalCandle.IsBearish() &&
+		signalCandle.Open >= vpData.VAL &&
+		signalCandle.Close < vpData.VAL:
+		direction = models.TradeSideShort
+		triggerLevel = vpData.VAL
+		zoneType = models.ZoneTypeSupport
+		levelName = models.VPLevelVAL
+	default:
+		return nil, nil
+	}
+
+	now := time.Now().UTC()
+	expiresAt := now.Add(time.Duration(s.config.WatchlistTTLSeconds) * time.Second)
+	if s.config.WatchlistTTLSeconds <= 0 {
+		expiresAt = now.Add(10 * time.Minute)
 	}
 
 	s.logger.Info().
-		Int("symbols", len(symbols)).
-		Str("key", key).
-		Msg("📤 Published symbols for orderflow monitoring")
+		Str("symbol", symbol).
+		Str("direction", direction).
+		Str("vp_level", zoneData.VPLevelType).
+		Float64("entry", signalCandle.Close).
+		Float64("trigger_level", triggerLevel).
+		Float64("range_atr_mult", rangeATRMult).
+		Float64("volume_mult", volumeMult).
+		Msg("📌 Candle/volume signal detected")
+
+	return &models.WatchlistCacheData{
+		Symbol:          symbol,
+		Direction:       direction,
+		MarketStructure: zoneData.VPLevelType,
+		Zone: models.WatchlistZoneData{
+			Low:     triggerLevel,
+			High:    triggerLevel,
+			Type:    zoneType,
+			ZoneIdx: 0,
+		},
+		CandleSignal: &models.WatchlistCandleSignalData{
+			SignalType:         "breakout_signal",
+			Direction:          direction,
+			EntryPrice:         signalCandle.Close,
+			TriggerLevel:       triggerLevel,
+			VPLevelType:        levelName,
+			Timestamp:          signalCandle.Timestamp.UTC().Format(time.RFC3339),
+			CandleOpen:         signalCandle.Open,
+			CandleHigh:         signalCandle.High,
+			CandleLow:          signalCandle.Low,
+			CandleClose:        signalCandle.Close,
+			CandleRange:        candleRange,
+			CandleVolume:       signalCandle.Volume,
+			AverageVolume:      avgVolume,
+			VolumeMultiplier:   volumeMult,
+			ATR:                atrValue,
+			ATRMultiplier:      rangeATRMult,
+			VolumeLookback:     volumeLookback,
+			ATRPeriod:          atrPeriod,
+			CrossedValueArea:   true,
+			ConfirmationReason: fmt.Sprintf("%s candle crossed %s with %.2fx ATR range and %.2fx volume", direction, levelName, rangeATRMult, volumeMult),
+		},
+		Timestamp:        now.Format(time.RFC3339),
+		ExpiresAt:        expiresAt.Format(time.RFC3339),
+		Timeframe:        s.config.Timeframe,
+		SessionStartTime: vpData.SessionStart,
+	}, nil
+}
+
+func (s *Service) publishSignal(ctx context.Context, signal *models.WatchlistCacheData) error {
+	if signal == nil {
+		return nil
+	}
+
+	ttl := time.Duration(s.config.WatchlistTTLSeconds) * time.Second
+	if ttl <= 0 {
+		ttl = 10 * time.Minute
+	}
+
+	data, err := json.Marshal(signal)
+	if err != nil {
+		return fmt.Errorf("marshal signal: %w", err)
+	}
+
+	key := s.redis.BuildKey("watchlist", signal.Symbol)
+	if err := s.redis.Set(ctx, key, string(data), ttl); err != nil {
+		return fmt.Errorf("set watchlist signal: %w", err)
+	}
+
+	channel := s.redis.BuildKey("watchlist", "signals:update")
+	if err := s.redis.Publish(ctx, channel, string(data)); err != nil {
+		s.logger.Debug().Err(err).Str("symbol", signal.Symbol).Msg("Failed to publish realtime signal")
+	}
 
 	return nil
 }
@@ -666,7 +845,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 
 	s.logger.Info().Msg("🎯 Starting Watchlist Service")
 	s.logger.Info().Int("interval_seconds", intervalSeconds).Msg("   Interval")
-	s.logger.Info().Msg("   Publishes symbols at key VP levels to Redis for Orderflow Service")
+	s.logger.Info().Msg("   Publishes direct candle/volume signals to Redis for Execution Service")
 	s.logger.Info().Msg("================================================================================")
 
 	ticker := time.NewTicker(time.Duration(intervalSeconds) * time.Second)

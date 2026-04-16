@@ -1,5 +1,5 @@
 // Package execution implements the Execution Service.
-// It monitors symbols from the watchlist and places market orders on orderflow confirmation.
+// It executes trades directly from watchlist candle/volume signals.
 package execution
 
 import (
@@ -15,8 +15,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/asifr/quant-trading/internal/config"
-	"github.com/asifr/quant-trading/internal/core/cvd"
-	"github.com/asifr/quant-trading/internal/exchange"
 	"github.com/asifr/quant-trading/internal/interfaces"
 	"github.com/asifr/quant-trading/internal/logger"
 	"github.com/asifr/quant-trading/internal/models"
@@ -40,11 +38,6 @@ type ExecutionConfig struct {
 	CHOCHInternalRetracementPct float64 // Min retracement % for valid internal level (0.5 = 50%)
 	CHOCHMaxAgeCandles          int     // Max age of CHOCH to be valid
 	CHOCHPOIZoneFibLevel        float64 // POI Zone Fibonacci level (0.382 = 38.2%)
-
-	// CVD confirmation settings
-	CVDConfirmationEnabled bool   // Enable CVD slope confirmation
-	CVDLookbackCandles     int    // Number of candles for CVD slope calculation (default: 5)
-	CVDTimeframe           string // Timeframe for CVD calculation (default: "15m")
 
 	// Order execution
 	OrderType            string
@@ -83,7 +76,6 @@ type Service struct {
 	logger               *logger.Logger
 	positionLimitChecker *common.PositionLimitChecker
 	notificationService  interfaces.NotificationService
-	cvdCalculator        *cvd.Calculator // CVD calculator for confirmation
 }
 
 // Compile-time interface verification
@@ -135,9 +127,6 @@ func NewServiceForExchange(
 		CHOCHInternalRetracementPct: watcher.CHOCHInternalRetracementPct,
 		CHOCHMaxAgeCandles:          watcher.CHOCHMaxAgeCandles,
 		CHOCHPOIZoneFibLevel:        watcher.CHOCHPOIZoneFibLevel,
-		CVDConfirmationEnabled:      watcher.CVDConfirmationEnabled,
-		CVDLookbackCandles:          watcher.CVDLookbackCandles,
-		CVDTimeframe:                watcher.CVDTimeframe,
 		OrderType:                   watcher.OrderType,
 		TradeCooldownEnabled:        watcher.TradeCooldownEnabled,
 		TradeCooldownMinutes:        watcher.TradeCooldownMinutes,
@@ -161,25 +150,8 @@ func NewServiceForExchange(
 		execCfg.SessionDefinitions = cfg.VolumeProfile.SessionDefinitions
 	}
 
-	// Set CVD defaults if not configured
-	if execCfg.CVDLookbackCandles <= 0 {
-		execCfg.CVDLookbackCandles = 5
-	}
-	if execCfg.CVDTimeframe == "" {
-		execCfg.CVDTimeframe = "15m"
-	}
-
 	// Create position limit checker using shared config
 	positionLimitChecker := common.NewPositionLimitChecker(api, cfg.PositionLimits.MaxOpenPositions, log)
-
-	// Create CVD calculator with Binance provider
-	binanceCfg := cfg.GetBinanceConfigWithDefaults()
-	binanceProvider := exchange.NewBinanceOrderflowProviderWithConfig(
-		"",
-		time.Duration(binanceCfg.RequestTimeoutSecs)*time.Second,
-		binanceCfg.RateLimitPerSec,
-	)
-	cvdCalc := cvd.NewCalculator(binanceProvider)
 
 	return &Service{
 		config:               execCfg,
@@ -188,7 +160,6 @@ func NewServiceForExchange(
 		api:                  api,
 		logger:               log,
 		positionLimitChecker: positionLimitChecker,
-		cvdCalculator:        cvdCalc,
 	}, nil
 }
 
@@ -197,8 +168,8 @@ func (s *Service) SetNotificationService(ns interfaces.NotificationService) {
 	s.notificationService = ns
 }
 
-// Run executes the execution service using real-time pub/sub for ultra-low latency.
-// It subscribes to the orderflow signals channel and executes trades immediately.
+// Run executes the execution service using real-time pub/sub.
+// It subscribes to direct watchlist signals and executes trades immediately.
 func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	if !s.config.Enabled {
 		s.logger.Debug().Msg("Execution service disabled")
@@ -225,11 +196,11 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 		}
 	}
 
-	// Subscribe to orderflow signals channel for real-time execution
-	channel := s.redis.BuildKey("orderflow", "signals:update")
+	// Subscribe to watchlist signals channel for real-time execution
+	channel := s.redis.BuildKey("watchlist", "signals:update")
 	msgChan, cleanup, err := s.redis.Subscribe(ctx, channel)
 	if err != nil {
-		return fmt.Errorf("failed to subscribe to orderflow signals: %w", err)
+		return fmt.Errorf("failed to subscribe to watchlist signals: %w", err)
 	}
 	defer cleanup()
 
@@ -247,7 +218,7 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 				time.Sleep(time.Second)
 				msgChan, cleanup, err = s.redis.Subscribe(ctx, channel)
 				if err != nil {
-					s.logger.Error().Err(err).Msg("Failed to reconnect to orderflow signals")
+					s.logger.Error().Err(err).Msg("Failed to reconnect to watchlist signals")
 					continue
 				}
 				continue
@@ -259,14 +230,14 @@ func (s *Service) Run(ctx context.Context, intervalSeconds int) error {
 	}
 }
 
-// handleRealtimeSignal processes a real-time orderflow signal from pub/sub.
+// handleRealtimeSignal processes a real-time candle/volume signal from pub/sub.
 func (s *Service) handleRealtimeSignal(ctx context.Context, msg string) {
 	startTime := time.Now()
 
 	// Parse the watchlist data from the message
 	var watchlistData models.WatchlistCacheData
 	if err := json.Unmarshal([]byte(msg), &watchlistData); err != nil {
-		s.logger.Error().Err(err).Msg("Failed to parse orderflow signal")
+		s.logger.Error().Err(err).Msg("Failed to parse watchlist signal")
 		return
 	}
 
@@ -340,6 +311,11 @@ func (s *Service) handleRealtimeSignal(ctx context.Context, msg string) {
 		}
 	}
 
+	if watchlistData.CandleSignal == nil {
+		log.Warn().Msg("Skipping - missing candle signal payload")
+		return
+	}
+
 	// Execute the trade immediately
 	s.executeFromWatchlistData(ctx, symbol, &watchlistData, log)
 
@@ -351,8 +327,8 @@ func (s *Service) handleRealtimeSignal(ctx context.Context, msg string) {
 
 // executeFromWatchlistData executes a trade from watchlist data (used by realtime mode).
 func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, log *logger.Logger) {
-	if watchlistData.Orderflow == nil {
-		log.Warn().Msg("No orderflow data in signal")
+	if watchlistData.CandleSignal == nil {
+		log.Warn().Msg("No candle signal data in signal")
 		return
 	}
 
@@ -370,29 +346,8 @@ func (s *Service) executeFromWatchlistData(ctx context.Context, symbol string, w
 		tradeSide = models.TradeSideShort
 	}
 
-	// CVD Confirmation Check
-	log.Debug().
-		Bool("cvd_enabled", s.config.CVDConfirmationEnabled).
-		Bool("cvd_calculator_exists", s.cvdCalculator != nil).
-		Msg("CVD confirmation config check")
-
-	if s.config.CVDConfirmationEnabled && s.cvdCalculator != nil {
-		cvdConfirmed, cvdInfo := s.checkCVDConfirmation(ctx, symbol, tradeSide, log)
-		if !cvdConfirmed {
-			log.Warn().
-				Str("trade_side", tradeSide).
-				Str("cvd_direction", cvdInfo).
-				Msg("❌ CVD confirmation failed - slope not in trade direction, skipping trade")
-			return
-		}
-		log.Info().
-			Str("trade_side", tradeSide).
-			Str("cvd_direction", cvdInfo).
-			Msg("✅ CVD confirmation passed - slope confirms trade direction")
-	}
-
-	// Execute the orderflow trade
-	s.executeOrderflowTrade(ctx, symbol, watchlistData, currentPrice, watchlistData.Orderflow.StopLoss, tradeSide, log)
+	// Execute the direct candle/volume trade
+	s.executeSignalTrade(ctx, symbol, watchlistData, currentPrice, tradeSide, log)
 }
 
 // Close closes the service resources.
@@ -619,73 +574,10 @@ func (s *Service) calculatePositionSize(ctx context.Context, entry, slDistance f
 	return positionSizeBase, nil
 }
 
-// checkCVDConfirmation checks if CVD confirms the trade direction.
-// Uses a consistent lookback period (same as orderflow service) to ensure
-// CVD reflects actual market conditions, not session-reset values.
-// Returns (confirmed, direction_info_string).
-func (s *Service) checkCVDConfirmation(ctx context.Context, symbol string, tradeSide string, log *logger.Logger) (bool, string) {
-	// Parse CVD timeframe
-	timeframe := 15 * time.Minute // default
-	switch s.config.CVDTimeframe {
-	case "1m":
-		timeframe = time.Minute
-	case "3m":
-		timeframe = 3 * time.Minute
-	case "5m":
-		timeframe = 5 * time.Minute
-	case "15m":
-		timeframe = 15 * time.Minute
-	case "30m":
-		timeframe = 30 * time.Minute
-	case "1h":
-		timeframe = time.Hour
-	}
-
-	// Use consistent lookback (same as orderflow service) - NOT session-based
-	// Session-based CVD resets at session start which gives misleading readings
-	// when there was significant selling/buying pressure before the session
-	candleCount := 50 // Match orderflow service lookback
-	if s.config.CVDLookbackCandles > 0 {
-		candleCount = s.config.CVDLookbackCandles + 5
-	}
-	if candleCount < 10 {
-		candleCount = 10
-	}
-
-	cvdResult, err := s.cvdCalculator.CalculateFromProvider(ctx, symbol, timeframe, candleCount, time.Now())
-
-	if err != nil {
-		log.Warn().Err(err).Msg("Failed to fetch CVD data for confirmation")
-		return false, "error_fetching" // Block trade when CVD fetch fails
-	}
-
-	if cvdResult == nil || len(cvdResult.Points) < 2 {
-		log.Warn().Msg("Insufficient CVD data for confirmation")
-		return false, "insufficient_data" // Block trade when CVD data is insufficient
-	}
-
-	// Check confirmation based on trade direction
-	confirmation := cvd.CheckConfirmation(cvdResult, tradeSide, s.config.CVDLookbackCandles)
-
-	log.Debug().
-		Str("symbol", symbol).
-		Str("trade_side", tradeSide).
-		Float64("cvd_slope", confirmation.Slope).
-		Str("cvd_direction", confirmation.Direction).
-		Int("lookback", confirmation.LookbackUsed).
-		Float64("start_cvd", confirmation.StartCVD).
-		Float64("end_cvd", confirmation.EndCVD).
-		Bool("confirmed", confirmation.IsValid).
-		Int("candle_count", candleCount).
-		Msg("📊 CVD confirmation check")
-
-	return confirmation.IsValid, fmt.Sprintf("%s (slope: %.2f)", confirmation.Direction, confirmation.Slope)
-}
-
-// executeOrderflowTrade executes a trade based on orderflow signals.
+// executeSignalTrade executes a trade based on direct watchlist signals.
 // SL is placed at the opposite VP level (VAL for LONG, VAH for SHORT).
 // TP is calculated as 2.5x the risk (SL distance).
-func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice, stopLoss float64, tradeSide string, log *logger.Logger) {
+func (s *Service) executeSignalTrade(ctx context.Context, symbol string, watchlistData *models.WatchlistCacheData, currentPrice float64, tradeSide string, log *logger.Logger) {
 	// Get VP levels from Redis for SL placement
 	var vah, val float64
 	key := s.redis.BuildKey("structurevp", symbol)
@@ -713,6 +605,7 @@ func (s *Service) executeOrderflowTrade(ctx context.Context, symbol string, watc
 	// Calculate SL and TP based on VP levels
 	var takeProfit float64
 	var slPct float64
+	var stopLoss float64
 	rrMultiplier := 2.5 // Risk:Reward ratio
 
 	if tradeSide == models.TradeSideLong {
@@ -805,7 +698,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 			Float64("sl_pct", slDistancePct).
 			Float64("tp", takeProfit).
 			Float64("quantity", quantity).
-			Msg("🔄 DRY RUN: Would place orderflow trade")
+			Msg("🔄 DRY RUN: Would place candle/volume trade")
 		return
 	}
 
@@ -822,7 +715,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 	}
 	orderResp, err := s.api.PlaceOrder(ctx, symbol, price, side, s.config.OrderType, quantity, stopLoss, takeProfit, s.config.Leverage)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to execute orderflow trade")
+		log.Error().Err(err).Msg("Failed to execute candle/volume trade")
 		return
 	}
 
@@ -830,8 +723,8 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 	orderID := orderResp.GetOrderID()
 
 	// Save trade to Redis
-	entryZoneType := models.EntryZoneTypeOrderflow
-	s.saveTradeToRedis(ctx, pair, symbol, orderID, tradeSide, currentPrice, stopLoss, takeProfit, slDistancePct, quantity, entryZoneType, "orderflow", log)
+	entryZoneType := models.EntryZoneTypeCandleVolume
+	s.saveTradeToRedis(ctx, pair, symbol, orderID, tradeSide, currentPrice, stopLoss, takeProfit, slDistancePct, quantity, entryZoneType, "candle_volume", log)
 
 	log.Info().
 		Str("order_id", orderID).
@@ -840,7 +733,7 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 		Float64("sl", stopLoss).
 		Float64("tp", takeProfit).
 		Float64("quantity", quantity).
-		Msg("✅ Orderflow trade executed successfully")
+		Msg("✅ Candle/volume trade executed successfully")
 
 	// Send Telegram notification AFTER order is placed (for minimal latency on order execution)
 	if s.notificationService != nil {
@@ -881,18 +774,15 @@ func (s *Service) executeTrade(ctx context.Context, symbol string, watchlistData
 			MarketStructure: watchlistData.MarketStructure,
 		}
 
-		// Add all orderflow data if available
-		if watchlistData.Orderflow != nil {
-			notification.Signals = watchlistData.Orderflow.Signals
-			notification.OrderflowScore = watchlistData.Orderflow.Score
-			notification.BuyVolume = watchlistData.Orderflow.BuyVolume
-			notification.SellVolume = watchlistData.Orderflow.SellVolume
-			notification.Delta = watchlistData.Orderflow.Delta
-			notification.ImbalanceCount = watchlistData.Orderflow.ImbalanceCount
-			notification.ImbalanceRatio = watchlistData.Orderflow.ImbalanceRatio
-			notification.AbsorptionLevel = watchlistData.Orderflow.AbsorptionLevel
-			notification.VPLevelType = watchlistData.Orderflow.VPLevelType
-			notification.Confirmation = watchlistData.Orderflow.Confirmation
+		if watchlistData.CandleSignal != nil {
+			notification.VPLevelType = watchlistData.CandleSignal.VPLevelType
+			notification.Confirmation = watchlistData.CandleSignal.ConfirmationReason
+			notification.CandleRange = watchlistData.CandleSignal.CandleRange
+			notification.CandleVolume = watchlistData.CandleSignal.CandleVolume
+			notification.AverageVolume = watchlistData.CandleSignal.AverageVolume
+			notification.VolumeMultiplier = watchlistData.CandleSignal.VolumeMultiplier
+			notification.ATR = watchlistData.CandleSignal.ATR
+			notification.ATRMultiplier = watchlistData.CandleSignal.ATRMultiplier
 		}
 
 		// Add zone info
